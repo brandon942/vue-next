@@ -2,61 +2,66 @@
 
 export const version: string = __VERSION__
 export {
-  // core
-  reactive,
-  ref,
-  readonly,
-  // utilities
-  unref,
-  proxyRefs,
-  isRef,
-  toRef,
-  toValue,
-  toRefs,
-  isProxy,
-  isReactive,
-  isReadonly,
-  isShallow,
-  // advanced
-  customRef,
-  triggerRef,
-  shallowRef,
-  shallowReactive,
-  shallowReadonly,
-  markRaw,
-  toRaw,
-  // effect
-  effect,
-  stop,
-  getCurrentWatcher,
-  onWatcherCleanup,
-  ReactiveEffect,
-  // effect scope
-  effectScope,
-  EffectScope,
-  getCurrentScope,
-  onScopeDispose,
+	// core
+	reactive,
+	ref,
+	readonly,
+	// utilities
+	unref,
+	proxyRefs,
+	isRef,
+	toRef,
+	toValue,
+	toRefs,
+	isProxy,
+	isReactive,
+	isReadonly,
+	isShallow,
+	// advanced
+	customRef,
+	triggerRef,
+	shallowRef,
+	shallowReactive,
+	shallowReadonly,
+	markRaw,
+	toRaw,
+	// effect
+	effect,
+	stop,
+	getCurrentWatcher,
+	onWatcherCleanup,
+	ReactiveEffect,
+	// effect scope
+	effectScope,
+	EffectScope,
+	getCurrentScope,
+	onScopeDispose,
+	watchEffectAsyncLight,
+	watchEffectAsyncLightest,
+	ReactiveEffectAsync,
+	EffectFlags,
 } from '@vue/reactivity'
 export { computed } from './apiComputed'
 export {
-  watch,
-  watchEffect,
-  watchPostEffect,
-  watchSyncEffect,
+	watch,
+	watchEffect,
+	watchPostEffect,
+	watchSyncEffect,
+	watchEffectAsync,
 } from './apiWatch'
 export {
-  onBeforeMount,
-  onMounted,
-  onBeforeUpdate,
-  onUpdated,
-  onBeforeUnmount,
-  onUnmounted,
-  onActivated,
-  onDeactivated,
-  onRenderTracked,
-  onRenderTriggered,
-  onErrorCaptured,
-  onServerPrefetch,
+	onBeforeMount,
+	onMounted,
+	onBeforeUpdate,
+	onUpdated,
+	onBeforeUnmount,
+	onUnmounted,
+	onActivated,
+	onDeactivated,
+	onRenderTracked,
+	onRenderTriggered,
+	onErrorCaptured,
+	onServerPrefetch,
 } from './apiLifecycle'
 export { provide, inject, hasInjectionContext } from './apiInject'
 export { nextTick } from './scheduler'
@@ -67,36 +72,36 @@ export { useModel } from './helpers/useModel'
 export { useTemplateRef, type TemplateRef } from './helpers/useTemplateRef'
 export { useId } from './helpers/useId'
 export {
-  hydrateOnIdle,
-  hydrateOnVisible,
-  hydrateOnMediaQuery,
-  hydrateOnInteraction,
+	hydrateOnIdle,
+	hydrateOnVisible,
+	hydrateOnMediaQuery,
+	hydrateOnInteraction,
 } from './hydrationStrategies'
 
 // <script setup> API ----------------------------------------------------------
 
 export {
-  // macros runtime, for typing and warnings only
-  defineProps,
-  defineEmits,
-  defineExpose,
-  defineOptions,
-  defineSlots,
-  defineModel,
-  withDefaults,
-  type DefineProps,
-  type ModelRef,
-  type ComponentTypeEmits,
+	// macros runtime, for typing and warnings only
+	defineProps,
+	defineEmits,
+	defineExpose,
+	defineOptions,
+	defineSlots,
+	defineModel,
+	withDefaults,
+	type DefineProps,
+	type ModelRef,
+	type ComponentTypeEmits,
 } from './apiSetupHelpers'
 
 /**
  * @internal
  */
 export {
-  mergeDefaults,
-  mergeModels,
-  createPropsRestProxy,
-  withAsyncContext,
+	mergeDefaults,
+	mergeModels,
+	createPropsRestProxy,
+	withAsyncContext,
 } from './apiSetupHelpers'
 
 // Advanced API ----------------------------------------------------------------
@@ -120,14 +125,14 @@ export { Fragment, Text, Comment, Static, type VNodeRef } from './vnode'
 export { Teleport, type TeleportProps } from './components/Teleport'
 export { Suspense, type SuspenseProps } from './components/Suspense'
 export {
-  KeepAlive,
-  type KeepAliveProps,
-  type KeepAliveContext,
+	KeepAlive,
+	type KeepAliveProps,
+	type KeepAliveContext,
 } from './components/KeepAlive'
 export {
-  BaseTransition,
-  BaseTransitionPropsValidators,
-  type BaseTransitionProps,
+	BaseTransition,
+	BaseTransitionPropsValidators,
+	type BaseTransitionProps,
 } from './components/BaseTransition'
 // For using custom directives
 export { withDirectives } from './directives'
@@ -145,24 +150,24 @@ export const warn = (__DEV__ ? _warn : NOOP) as typeof _warn
 /** @internal */
 export { assertNumber } from './warning'
 export {
-  handleError,
-  callWithErrorHandling,
-  callWithAsyncErrorHandling,
-  ErrorCodes,
+	handleError,
+	callWithErrorHandling,
+	callWithAsyncErrorHandling,
+	ErrorCodes,
 } from './errorHandling'
 export {
-  resolveComponent,
-  resolveDirective,
-  resolveDynamicComponent,
-  NULL_DYNAMIC_COMPONENT,
+	resolveComponent,
+	resolveDirective,
+	resolveDynamicComponent,
+	NULL_DYNAMIC_COMPONENT,
 } from './helpers/resolveAssets'
 // For integration with runtime compiler
 export { registerRuntimeCompiler, isRuntimeOnly } from './component'
 export {
-  useTransitionState,
-  resolveTransitionHooks,
-  setTransitionHooks,
-  getTransitionRawChildren,
+	useTransitionState,
+	resolveTransitionHooks,
+	setTransitionHooks,
+	getTransitionRawChildren,
 } from './components/BaseTransition'
 export { initCustomFormatter } from './customFormatter'
 
@@ -172,21 +177,21 @@ import { ErrorTypeStrings as _ErrorTypeStrings } from './errorHandling'
  * @internal
  */
 export const ErrorTypeStrings = (
-  __ESM_BUNDLER__ || __CJS__ || __DEV__ ? _ErrorTypeStrings : null
+	__ESM_BUNDLER__ || __CJS__ || __DEV__ ? _ErrorTypeStrings : null
 ) as typeof _ErrorTypeStrings
 
 // For devtools
 import {
-  type DevtoolsHook,
-  devtools as _devtools,
-  setDevtoolsHook as _setDevtoolsHook,
+	type DevtoolsHook,
+	devtools as _devtools,
+	setDevtoolsHook as _setDevtoolsHook,
 } from './devtools'
 
 export const devtools = (
-  __DEV__ || __ESM_BUNDLER__ ? _devtools : undefined
+	__DEV__ || __ESM_BUNDLER__ ? _devtools : undefined
 ) as DevtoolsHook
 export const setDevtoolsHook = (
-  __DEV__ || __ESM_BUNDLER__ ? _setDevtoolsHook : NOOP
+	__DEV__ || __ESM_BUNDLER__ ? _setDevtoolsHook : NOOP
 ) as typeof _setDevtoolsHook
 
 // Types -----------------------------------------------------------------------
@@ -196,171 +201,177 @@ import type { ComponentInternalInstance } from './component'
 
 // Augment Ref unwrap bail types.
 declare module '@vue/reactivity' {
-  export interface RefUnwrapBailTypes {
-    runtimeCoreBailTypes:
-      | VNode
-      | {
-          // directly bailing on ComponentPublicInstance results in recursion
-          // so we use this as a bail hint
-          $: ComponentInternalInstance
-        }
-  }
+	export interface RefUnwrapBailTypes {
+		runtimeCoreBailTypes:
+		| VNode
+		| {
+			// directly bailing on ComponentPublicInstance results in recursion
+			// so we use this as a bail hint
+			$: ComponentInternalInstance
+		}
+	}
 }
 
 export { TrackOpTypes, TriggerOpTypes } from '@vue/reactivity'
 export type {
-  Ref,
-  MaybeRef,
-  MaybeRefOrGetter,
-  ToRef,
-  ToRefs,
-  UnwrapRef,
-  ShallowRef,
-  ShallowUnwrapRef,
-  CustomRefFactory,
-  ReactiveFlags,
-  DeepReadonly,
-  ShallowReactive,
-  UnwrapNestedRefs,
-  ComputedRef,
-  WritableComputedRef,
-  WritableComputedOptions,
-  ComputedGetter,
-  ComputedSetter,
-  ReactiveEffectRunner,
-  ReactiveEffectOptions,
-  EffectScheduler,
-  DebuggerOptions,
-  DebuggerEvent,
-  DebuggerEventExtraInfo,
-  Raw,
-  Reactive,
+	Ref,
+	MaybeRef,
+	MaybeRefOrGetter,
+	ToRef,
+	ToRefs,
+	UnwrapRef,
+	ShallowRef,
+	ShallowUnwrapRef,
+	CustomRefFactory,
+	ReactiveFlags,
+	DeepReadonly,
+	ShallowReactive,
+	UnwrapNestedRefs,
+	ComputedRef,
+	WritableComputedRef,
+	WritableComputedOptions,
+	ComputedGetter,
+	ComputedSetter,
+	ReactiveEffectRunner,
+	ReactiveEffectOptions,
+	EffectScheduler,
+	DebuggerOptions,
+	DebuggerEvent,
+	DebuggerEventExtraInfo,
+	Raw,
+	Reactive,
+	WatchEffectAsyncOptions,
+	WatchEffectAsyncOptionsLight,
+	AsyncEffectFunction,
+	AsyncEffectHelperInterface,
+	ListedDependencies,
 } from '@vue/reactivity'
 export type {
-  MultiWatchSources,
-  WatchEffect,
-  WatchOptions,
-  WatchEffectOptions as WatchOptionsBase,
-  WatchCallback,
-  WatchSource,
-  WatchHandle,
-  WatchStopHandle,
+	MultiWatchSources,
+	WatchEffect,
+	WatchOptions,
+	WatchEffectOptions as WatchOptionsBase,
+	WatchCallback,
+	WatchSource,
+	WatchHandle,
+	WatchStopHandle,
+	RenderWatchEffectAsyncOptions,
 } from './apiWatch'
 export type { InjectionKey } from './apiInject'
 export type {
-  App,
-  AppConfig,
-  AppContext,
-  GenericAppContext,
-  Plugin,
-  ObjectPlugin,
-  FunctionPlugin,
-  CreateAppFunction,
-  OptionMergeFunction,
+	App,
+	AppConfig,
+	AppContext,
+	GenericAppContext,
+	Plugin,
+	ObjectPlugin,
+	FunctionPlugin,
+	CreateAppFunction,
+	OptionMergeFunction,
 } from './apiCreateApp'
 export type {
-  VNode,
-  VNodeChild,
-  VNodeTypes,
-  VNodeProps,
-  VNodeArrayChildren,
-  VNodeNormalizedChildren,
+	VNode,
+	VNodeChild,
+	VNodeTypes,
+	VNodeProps,
+	VNodeArrayChildren,
+	VNodeNormalizedChildren,
 } from './vnode'
 export type {
-  Component,
-  ConcreteComponent,
-  FunctionalComponent,
-  ComponentInternalInstance,
-  Attrs,
-  SetupContext,
-  AllowedAttrs,
-  ComponentCustomProps,
-  AllowedComponentProps,
-  GlobalComponents,
-  GlobalDirectives,
-  ComponentInstance,
-  ComponentCustomElementInterface,
-  AsyncComponentInternalOptions,
+	Component,
+	ConcreteComponent,
+	FunctionalComponent,
+	ComponentInternalInstance,
+	Attrs,
+	SetupContext,
+	AllowedAttrs,
+	ComponentCustomProps,
+	AllowedComponentProps,
+	GlobalComponents,
+	GlobalDirectives,
+	ComponentInstance,
+	ComponentCustomElementInterface,
+	AsyncComponentInternalOptions,
 } from './component'
 export type {
-  DefineComponent,
-  DefineSetupFnComponent,
-  PublicProps,
+	DefineComponent,
+	DefineSetupFnComponent,
+	PublicProps,
 } from './apiDefineComponent'
 export type {
-  ComponentOptions,
-  ComponentOptionsMixin,
-  ComponentCustomOptions,
-  ComponentOptionsBase,
-  ComponentProvideOptions,
-  RenderFunction,
-  MethodOptions,
-  ComputedOptions,
-  RuntimeCompilerOptions,
-  ComponentInjectOptions,
-  RenderResultExtensions,
-  // deprecated
-  ComponentOptionsWithoutProps,
-  ComponentOptionsWithArrayProps,
-  ComponentOptionsWithObjectProps,
+	ComponentOptions,
+	ComponentOptionsMixin,
+	ComponentCustomOptions,
+	ComponentOptionsBase,
+	ComponentProvideOptions,
+	RenderFunction,
+	MethodOptions,
+	ComputedOptions,
+	RuntimeCompilerOptions,
+	ComponentInjectOptions,
+	RenderResultExtensions,
+	// deprecated
+	ComponentOptionsWithoutProps,
+	ComponentOptionsWithArrayProps,
+	ComponentOptionsWithObjectProps,
 } from './componentOptions'
 export type {
-  EmitsOptions,
-  ObjectEmitsOptions,
-  EmitsToProps,
-  ShortEmitsToObject,
-  EmitFn,
-  TypeEmitsToOptions,
+	EmitsOptions,
+	ObjectEmitsOptions,
+	EmitsToProps,
+	ShortEmitsToObject,
+	EmitFn,
+	TypeEmitsToOptions,
 } from './componentEmits'
 export type {
-  ComponentPublicInstance,
-  ComponentCustomProperties,
-  CreateComponentPublicInstance,
-  CreateComponentPublicInstanceWithMixins,
+	ComponentPublicInstance,
+	ComponentCustomProperties,
+	CreateComponentPublicInstance,
+	CreateComponentPublicInstanceWithMixins,
 } from './componentPublicInstance'
 export type {
-  Renderer,
-  RendererNode,
-  RendererElement,
-  HydrationRenderer,
-  RendererOptions,
-  RootRenderFunction,
-  ElementNamespace,
+	Renderer,
+	RendererNode,
+	RendererElement,
+	HydrationRenderer,
+	RendererOptions,
+	RootRenderFunction,
+	ElementNamespace,
 } from './renderer'
 export type { RootHydrateFunction } from './hydration'
 export type { Slot, Slots, SlotsType } from './componentSlots'
 export type {
-  Prop,
-  PropType,
-  ComponentPropsOptions,
-  ComponentObjectPropsOptions,
-  ExtractPropTypes,
-  ExtractPublicPropTypes,
-  ExtractDefaultPropTypes,
+	Prop,
+	PropType,
+	ComponentPropsOptions,
+	ComponentObjectPropsOptions,
+	ExtractPropTypes,
+	ExtractPublicPropTypes,
+	ExtractDefaultPropTypes,
 } from './componentProps'
 export type {
-  Directive,
-  DirectiveBinding,
-  DirectiveHook,
-  ObjectDirective,
-  FunctionDirective,
-  DirectiveArguments,
-  DirectiveModifiers,
+	Directive,
+	DirectiveBinding,
+	DirectiveHook,
+	ObjectDirective,
+	FunctionDirective,
+	DirectiveArguments,
+	DirectiveModifiers,
 } from './directives'
 export type { SuspenseBoundary } from './components/Suspense'
 export type {
-  TransitionState,
-  TransitionHooks,
-  TransitionHooksContext,
-  TransitionElement,
+	TransitionState,
+	TransitionHooks,
+	TransitionHooksContext,
+	TransitionElement,
 } from './components/BaseTransition'
 export type {
-  AsyncComponentOptions,
-  AsyncComponentLoader,
+	AsyncComponentOptions,
+	AsyncComponentLoader,
 } from './apiAsyncComponent'
 export type {
-  HydrationStrategy,
-  HydrationStrategyFactory,
+	HydrationStrategy,
+	HydrationStrategyFactory,
 } from './hydrationStrategies'
 export type { HMRRuntime } from './hmr'
 export type { SchedulerJob } from './scheduler'
@@ -373,10 +384,10 @@ export type { SchedulerJob } from './scheduler'
 // For compiler generated code
 // should sync with '@vue/compiler-core/src/runtimeHelpers.ts'
 export {
-  withCtx,
-  pushScopeId,
-  popScopeId,
-  withScopeId,
+	withCtx,
+	pushScopeId,
+	popScopeId,
+	withScopeId,
 } from './componentRenderContext'
 export { renderList } from './helpers/renderList'
 export { toHandlers } from './helpers/toHandlers'
@@ -384,40 +395,40 @@ export { renderSlot } from './helpers/renderSlot'
 export { createSlots } from './helpers/createSlots'
 export { withMemo, isMemoSame } from './helpers/withMemo'
 export {
-  openBlock,
-  createBlock,
-  setBlockTracking,
-  createTextVNode,
-  createCommentVNode,
-  createStaticVNode,
-  createElementVNode,
-  createElementBlock,
-  guardReactiveProps,
+	openBlock,
+	createBlock,
+	setBlockTracking,
+	createTextVNode,
+	createCommentVNode,
+	createStaticVNode,
+	createElementVNode,
+	createElementBlock,
+	guardReactiveProps,
 } from './vnode'
 export {
-  toDisplayString,
-  camelize,
-  capitalize,
-  toHandlerKey,
-  normalizeProps,
-  normalizeClass,
-  normalizeStyle,
+	toDisplayString,
+	camelize,
+	capitalize,
+	toHandlerKey,
+	normalizeProps,
+	normalizeClass,
+	normalizeStyle,
 } from '@vue/shared'
 export { setIsHydratingEnabled } from './hydration'
 // not under VAPOR below: runtime-dom and server-renderer need these in
 // every build format
 export {
-  isVaporInteropEnabled,
-  setVaporInteropEnabled,
+	isVaporInteropEnabled,
+	setVaporInteropEnabled,
 } from './vaporInteropState'
 export {
-  isKeepAliveEnabled,
-  withKeepAliveEnabled,
+	isKeepAliveEnabled,
+	withKeepAliveEnabled,
 } from './components/KeepAlive'
 export { isSuspenseEnabled, withSuspenseEnabled } from './components/Suspense'
 export {
-  isTransitionEnabled,
-  withTransitionEnabled,
+	isTransitionEnabled,
+	withTransitionEnabled,
 } from './components/BaseTransition'
 
 // For test-utils
@@ -429,58 +440,58 @@ export { transformVNodeArgs } from './vnode'
 // change without notice between versions. User code should never rely on them.
 
 import {
-  createComponentInstance,
-  getComponentPublicInstance,
-  setupComponent,
+	createComponentInstance,
+	getComponentPublicInstance,
+	setupComponent,
 } from './component'
 import { filterSingleRoot, renderComponentRoot } from './componentRenderUtils'
 import { setCurrentRenderingInstance } from './componentRenderContext'
 import {
-  VaporSlot,
-  isVNode,
-  normalizeVNode,
-  setDeferElementSlots,
+	VaporSlot,
+	isVNode,
+	normalizeVNode,
+	setDeferElementSlots,
 } from './vnode'
 import {
-  ensureValidVNode,
-  invokeSlotFallback,
-  rawVaporSlotKey,
+	ensureValidVNode,
+	invokeSlotFallback,
+	rawVaporSlotKey,
 } from './helpers/renderSlot'
 import { popWarningContext, pushWarningContext } from './warning'
 
 const _ssrUtils: {
-  createComponentInstance: typeof createComponentInstance
-  setupComponent: typeof setupComponent
-  renderComponentRoot: typeof renderComponentRoot
-  setCurrentRenderingInstance: typeof setCurrentRenderingInstance
-  isVNode: typeof isVNode
-  normalizeVNode: typeof normalizeVNode
-  getComponentPublicInstance: typeof getComponentPublicInstance
-  ensureValidVNode: typeof ensureValidVNode
-  pushWarningContext: typeof pushWarningContext
-  popWarningContext: typeof popWarningContext
-  // a vapor slot rendered by a vdom outlet
-  VaporSlot: typeof VaporSlot
-  rawVaporSlotKey: typeof rawVaporSlotKey
-  invokeSlotFallback: typeof invokeSlotFallback
-  filterSingleRoot: typeof filterSingleRoot
-  setDeferElementSlots: typeof setDeferElementSlots
+	createComponentInstance: typeof createComponentInstance
+	setupComponent: typeof setupComponent
+	renderComponentRoot: typeof renderComponentRoot
+	setCurrentRenderingInstance: typeof setCurrentRenderingInstance
+	isVNode: typeof isVNode
+	normalizeVNode: typeof normalizeVNode
+	getComponentPublicInstance: typeof getComponentPublicInstance
+	ensureValidVNode: typeof ensureValidVNode
+	pushWarningContext: typeof pushWarningContext
+	popWarningContext: typeof popWarningContext
+	// a vapor slot rendered by a vdom outlet
+	VaporSlot: typeof VaporSlot
+	rawVaporSlotKey: typeof rawVaporSlotKey
+	invokeSlotFallback: typeof invokeSlotFallback
+	filterSingleRoot: typeof filterSingleRoot
+	setDeferElementSlots: typeof setDeferElementSlots
 } = {
-  createComponentInstance,
-  setupComponent,
-  renderComponentRoot,
-  setCurrentRenderingInstance,
-  isVNode,
-  normalizeVNode,
-  getComponentPublicInstance,
-  ensureValidVNode,
-  pushWarningContext,
-  popWarningContext,
-  VaporSlot,
-  rawVaporSlotKey,
-  invokeSlotFallback,
-  filterSingleRoot,
-  setDeferElementSlots,
+	createComponentInstance,
+	setupComponent,
+	renderComponentRoot,
+	setCurrentRenderingInstance,
+	isVNode,
+	normalizeVNode,
+	getComponentPublicInstance,
+	ensureValidVNode,
+	pushWarningContext,
+	popWarningContext,
+	VaporSlot,
+	rawVaporSlotKey,
+	invokeSlotFallback,
+	filterSingleRoot,
+	setDeferElementSlots,
 }
 
 /**
@@ -498,9 +509,9 @@ export type { LegacyConfig } from './compat/globalConfig'
 import { warnDeprecation } from './compat/compatConfig'
 import { createCompatVue } from './compat/global'
 import {
-  checkCompatEnabled,
-  isCompatEnabled,
-  softAssertCompatEnabled,
+	checkCompatEnabled,
+	isCompatEnabled,
+	softAssertCompatEnabled,
 } from './compat/compatConfig'
 import { resolveFilter as _resolveFilter } from './helpers/resolveAssets'
 import { NOOP } from '@vue/shared'
@@ -509,32 +520,32 @@ import { NOOP } from '@vue/shared'
  * @internal only exposed in compat builds
  */
 export const resolveFilter: typeof _resolveFilter | null = __COMPAT__
-  ? _resolveFilter
-  : null
+	? _resolveFilter
+	: null
 
 const _compatUtils: {
-  warnDeprecation: typeof warnDeprecation
-  createCompatVue: typeof createCompatVue
-  isCompatEnabled: typeof isCompatEnabled
-  checkCompatEnabled: typeof checkCompatEnabled
-  softAssertCompatEnabled: typeof softAssertCompatEnabled
+	warnDeprecation: typeof warnDeprecation
+	createCompatVue: typeof createCompatVue
+	isCompatEnabled: typeof isCompatEnabled
+	checkCompatEnabled: typeof checkCompatEnabled
+	softAssertCompatEnabled: typeof softAssertCompatEnabled
 } = {
-  warnDeprecation,
-  createCompatVue,
-  isCompatEnabled,
-  checkCompatEnabled,
-  softAssertCompatEnabled,
+	warnDeprecation,
+	createCompatVue,
+	isCompatEnabled,
+	checkCompatEnabled,
+	softAssertCompatEnabled,
 }
 
 /**
  * @internal only exposed in compat builds.
  */
 export const compatUtils = (
-  __COMPAT__ ? _compatUtils : null
+	__COMPAT__ ? _compatUtils : null
 ) as typeof _compatUtils
 
 export const DeprecationTypes = (
-  __COMPAT__ ? _DeprecationTypes : null
+	__COMPAT__ ? _DeprecationTypes : null
 ) as typeof _DeprecationTypes
 
 // VAPOR -----------------------------------------------------------------------
@@ -548,18 +559,18 @@ export const DeprecationTypes = (
  * @private
  */
 export {
-  type ComponentInternalOptions,
-  type GenericComponentInstance,
-  type LifecycleHook,
+	type ComponentInternalOptions,
+	type GenericComponentInstance,
+	type LifecycleHook,
 } from './component'
 export { type NormalizedPropsOptions } from './componentProps'
 /**
  * @internal
  */
 export {
-  type VaporInVdomInterface,
-  type VdomInVaporInterface,
-  type VdomSlotOptions,
+	type VaporInVdomInterface,
+	type VdomInVaporInterface,
+	type VdomSlotOptions,
 } from './apiCreateApp'
 /**
  * @internal
@@ -569,9 +580,9 @@ export { type RendererInternals, getInheritedScopeIds } from './renderer'
  * @internal
  */
 export {
-  baseNormalizePropsOptions,
-  resolvePropValue,
-  validateProps,
+	baseNormalizePropsOptions,
+	resolvePropValue,
+	validateProps,
 } from './componentProps'
 /**
  * @internal
@@ -597,18 +608,18 @@ export { callWithErrorHandlingOnce } from './errorHandling'
  * @internal
  */
 export {
-  createAppAPI,
-  type AppMountFn,
-  type AppUnmountFn,
+	createAppAPI,
+	type AppMountFn,
+	type AppUnmountFn,
 } from './apiCreateApp'
 /**
  * @internal
  */
 export {
-  currentInstance,
-  restoreCurrentInstance,
-  setCurrentInstance,
-  simpleSetCurrentInstance,
+	currentInstance,
+	restoreCurrentInstance,
+	setCurrentInstance,
+	simpleSetCurrentInstance,
 } from './componentCurrentInstance'
 /**
  * @internal
@@ -626,9 +637,9 @@ export { initFeatureFlags } from './featureFlags'
  * @internal
  */
 export {
-  resolveTarget as resolveTeleportTarget,
-  isTeleportDisabled,
-  isTeleportDeferred,
+	resolveTarget as resolveTeleportTarget,
+	isTeleportDisabled,
+	isTeleportDeferred,
 } from './components/Teleport'
 /**
  * @internal
@@ -638,10 +649,10 @@ export type { TeleportTargetElement } from './components/Teleport'
  * @internal
  */
 export {
-  createAsyncComponentContext,
-  useAsyncComponentState,
-  isAsyncWrapper,
-  performAsyncHydrate,
+	createAsyncComponentContext,
+	useAsyncComponentState,
+	isAsyncWrapper,
+	performAsyncHydrate,
 } from './apiAsyncComponent'
 /**
  * @internal
@@ -655,21 +666,21 @@ export { setRef } from './rendererTemplateRef'
  * @internal
  */
 export {
-  VaporSlot,
-  normalizeVNode,
-  type VNodeNormalizedRef,
-  type VdomSlotOutlet,
-  normalizeRef,
-  invokeVNodeHook,
-  type VNodeHook,
+	VaporSlot,
+	normalizeVNode,
+	type VNodeNormalizedRef,
+	type VdomSlotOutlet,
+	normalizeRef,
+	invokeVNodeHook,
+	type VNodeHook,
 } from './vnode'
 /**
  * @internal
  */
 export {
-  ensureValidVNode,
-  invokeSlotFallback,
-  rawVaporSlotKey,
+	ensureValidVNode,
+	invokeSlotFallback,
+	rawVaporSlotKey,
 } from './helpers/renderSlot'
 /**
  * @internal
@@ -679,11 +690,11 @@ export { getComponentName, getComponentPublicInstance } from './component'
  * @internal
  */
 export {
-  matches,
-  isKeepAlive,
-  resetShapeFlag,
-  activate,
-  deactivate,
+	matches,
+	isKeepAlive,
+	resetShapeFlag,
+	activate,
+	deactivate,
 } from './components/KeepAlive'
 /**
  * @internal
@@ -693,10 +704,10 @@ export { devtoolsComponentAdded, devtoolsComponentRemoved } from './devtools'
  * @internal
  */
 export {
-  performTransitionEnter,
-  performTransitionLeave,
-  invalidateMount,
-  queuePostRenderEffect,
+	performTransitionEnter,
+	performTransitionLeave,
+	invalidateMount,
+	queuePostRenderEffect,
 } from './renderer'
 /**
  * @internal
@@ -710,20 +721,20 @@ export { createInternalObject } from './internalObject'
  * @internal
  */
 export {
-  MismatchTypes,
-  isMismatchAllowed,
-  isUnchangedResourceProp,
-  toClassSet,
-  isSetEqual,
-  warnPropMismatch,
-  toStyleMap,
-  isMapEqual,
-  isValidHtmlOrSvgAttribute,
-  getAttributeMismatch,
-  isHydrating,
-  isHydratingEnabled,
-  logMismatchError,
-  resolveCssVars,
+	MismatchTypes,
+	isMismatchAllowed,
+	isUnchangedResourceProp,
+	toClassSet,
+	isSetEqual,
+	warnPropMismatch,
+	toStyleMap,
+	isMapEqual,
+	isValidHtmlOrSvgAttribute,
+	getAttributeMismatch,
+	isHydrating,
+	isHydratingEnabled,
+	logMismatchError,
+	resolveCssVars,
 } from './hydration'
 /**
  * @internal
@@ -738,13 +749,13 @@ export { isTemplateNode, getContainerType } from './hydration'
  * @internal
  */
 export {
-  baseResolveTransitionHooks,
-  checkTransitionMode,
-  enterCbKey,
-  leaveCbKey,
-  prepareTransitionLeave,
-  prepareTransitionSwitch,
-  resolveTransitionChild,
+	baseResolveTransitionHooks,
+	checkTransitionMode,
+	enterCbKey,
+	leaveCbKey,
+	prepareTransitionLeave,
+	prepareTransitionSwitch,
+	resolveTransitionChild,
 } from './components/BaseTransition'
 
 /**
@@ -756,13 +767,13 @@ export type { GenericComponent } from './component'
  * @internal
  */
 export {
-  warnExtraneousAttributes,
-  getFunctionalFallthrough,
-  isFunctionalFallthroughKey,
-  filterSingleRoot,
-  filterModelListeners,
-  shouldUpdateComponent,
-  updateHOCHostEl,
+	warnExtraneousAttributes,
+	getFunctionalFallthrough,
+	isFunctionalFallthroughKey,
+	filterSingleRoot,
+	filterModelListeners,
+	shouldUpdateComponent,
+	updateHOCHostEl,
 } from './componentRenderUtils'
 
 /**

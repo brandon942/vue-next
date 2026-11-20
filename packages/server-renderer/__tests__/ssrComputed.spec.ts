@@ -1,11 +1,11 @@
 import {
-  computed,
-  createSSRApp,
-  defineComponent,
-  h,
-  reactive,
-  ref,
-  toRaw,
+	computed,
+	createSSRApp,
+	defineComponent,
+	h,
+	reactive,
+	ref,
+	toRaw,
 } from 'vue'
 import { renderToString } from '../src/renderToString'
 import { getDepFromReactive } from '../../reactivity/src/dep'
@@ -19,70 +19,71 @@ import { getDepFromReactive } from '../../reactivity/src/dep'
 // but because of potential mutations, we cannot cache it until we enter the
 // render phase (where no mutations can happen anymore)
 test('computed reactivity during SSR', async () => {
-  const store = {
-    // initial state could be hydrated
-    state: reactive({ items: null }) as any,
+	const store = {
+		// initial state could be hydrated
+		state: reactive({ items: null }) as any,
 
-    // pretend to fetch some data from an api
-    async fetchData() {
-      this.state.items = ['hello', 'world']
-    },
-  }
+		// pretend to fetch some data from an api
+		async fetchData() {
+			this.state.items = ['hello', 'world']
+		},
+	}
 
-  const getterSpy = vi.fn()
+	const getterSpy = vi.fn()
 
-  const App = defineComponent(async () => {
-    const msg = computed(() => {
-      getterSpy()
-      return store.state.items?.join(' ')
-    })
+	const App = defineComponent(async () => {
+		const msg = computed(() => {
+			getterSpy()
+			return store.state.items?.join(' ')
+		})
 
-    // If msg value is falsy then we are either in ssr context or on the client
-    // and the initial state was not modified/hydrated.
-    // In both cases we need to fetch data.
-    if (!msg.value) await store.fetchData()
+		// If msg value is falsy then we are either in ssr context or on the client
+		// and the initial state was not modified/hydrated.
+		// In both cases we need to fetch data.
+		if (!msg.value) await store.fetchData()
 
-    return () => h('div', null, msg.value + msg.value + msg.value)
-  })
+		return () => h('div', null, msg.value + msg.value + msg.value)
+	})
 
-  const app = createSSRApp(App)
+	const app = createSSRApp(App)
 
-  const html = await renderToString(app)
-  expect(html).toMatch('hello world')
+	const html = await renderToString(app)
+	expect(html).toMatch('hello world')
 
-  // should only be called twice since access should be cached
-  // during the render phase
-  expect(getterSpy).toHaveBeenCalledTimes(2)
+	// should only be called twice since access should be cached
+	// during the render phase
+	expect(getterSpy).toHaveBeenCalledTimes(2)
 })
 
 // although we technically shouldn't allow state mutation during render,
 // it does sometimes happen
 test('computed mutation during render', async () => {
-  const App = defineComponent(async () => {
-    const n = ref(0)
-    const m = computed(() => n.value + 1)
+	const App = defineComponent(async () => {
+		const n = ref(0)
+		const m = computed(() => n.value + 1)
 
-    m.value // force non-dirty
+		m.value // force non-dirty
 
-    return () => {
-      n.value++
-      return h('div', null, `value: ${m.value}`)
-    }
-  })
+		return () => {
+			n.value++
+			return h('div', null, `value: ${m.value}`)
+		}
+	})
 
-  const app = createSSRApp(App)
-  const html = await renderToString(app)
-  expect(html).toMatch('value: 2')
+	const app = createSSRApp(App)
+	const html = await renderToString(app)
+	expect(html).toMatch('value: 2')
 })
 
 test('computed created in setup is released after render', async () => {
-  const store = reactive({ count: 1 })
-  const App = defineComponent(() => {
-    const double = computed(() => store.count * 2)
-    return () => h('div', null, double.value)
-  })
+	const store = reactive({ count: 1 })
+	const App = defineComponent(() => {
+		const double = computed(() => store.count * 2)
+		return () => h('div', null, double.value)
+	})
 
-  const html = await renderToString(createSSRApp(App))
-  expect(html).toBe('<div>2</div>')
-  expect(getDepFromReactive(toRaw(store), 'count')?.subs).toBeUndefined()
+	const html = await renderToString(createSSRApp(App))
+	expect(html).toBe('<div>2</div>')
+	let countDep = getDepFromReactive(toRaw(store), 'count')
+	expect(countDep?.subs).toBeUndefined()
 })
