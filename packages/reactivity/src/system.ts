@@ -4,7 +4,7 @@ import type { ComputedRefImpl as Computed } from './computed.js'
 import {
 	AsyncRunInfo,
 	EffectFlags,
-	isCollected,
+	isCollected as isCollected,
 	ReactiveEffectAsync,
 	SectionInfo,
 	type ReactiveEffect as Effect,
@@ -34,7 +34,7 @@ export interface Link {
 	nextSub: Link | undefined
 	prevDep: Link | undefined
 	nextDep: Link | undefined
-	tracking_Islinked?: boolean
+	tracking_Islinked?: Boolean
 	activeSubLinkPrev?: Link
 	flags: LinkFlags
 }
@@ -66,7 +66,6 @@ const notifyBuffer: (Effect | undefined)[] = []
 export let batchDepth = 0
 export let activeSub: ReactiveNode | undefined = undefined
 
-let globalVersion = 0
 let notifyIndex = 0
 let notifyBufferLength = 0
 
@@ -208,8 +207,7 @@ export function unlink(
 	}
 	if (prevSub !== undefined) {
 		prevSub.nextSub = nextSub
-	}
-	else if (
+	} else if (
 		(dep.subs = nextSub) === undefined &&
 		dep.flags & ReactiveFlags.IsMutable
 	) {
@@ -279,7 +277,11 @@ export function notifySubs(subsLink: Link, dirtyShallow?: any): void {
 				) {
 					subFlags = subFlags2 | ReactiveFlags.PendingNotification
 				} else if (
-					!(subFlags2 & (ReactiveFlags.ActivelyRunning | ReactiveFlags.Recursed))) {
+					!(
+						subFlags2 &
+						(ReactiveFlags.ActivelyRunning | ReactiveFlags.Recursed)
+					)
+				) {
 					if (!(subFlags2 & ReactiveFlags.PendingNotification)) {
 						// Dirty on a Computed or Effect can be set before this function so Dirty should not prevent notification propagation
 						subFlags |= ReactiveFlags.PendingNotification
@@ -434,10 +436,6 @@ export function endTracking(
 }
 
 export function flush(): void {
-	// This function is designed for notifyBuffer to be modifiable from outside while processing it here
-	// - flush() is not reentrant, every flush() call is preceded by `if(batchDepth)`, so it can reset notifyIndex and notifyBufferLength at the end. This is a contract that must be upheld.
-	// - item.notify() can cause other effects to run and track and propagateNotification - they will add items to the end of the notifyBuffer and increase notifyBufferLength
-
 	// a throwing subscriber must not abort the batch: keep notifying the rest,
 	// reset the queue, then rethrow the first error once the batch is drained.
 	let hasError = false
@@ -572,9 +570,7 @@ export function shallowPropagateDirtinessToAllSubs(link: Link): void {
 		const sub = link.sub
 		const nextSub = link.nextSub
 		let subFlags = sub.flags
-		if (
-			!(subFlags & ReactiveFlags.Dirty)
-		) {
+		if (!(subFlags & ReactiveFlags.Dirty)) {
 			link.flags &= ~LinkFlags.TO_CHECK_COMPUTED
 			let isLinkNotYetTracked =
 				link == (link.dep as ReactiveNode).activeSubLink &&

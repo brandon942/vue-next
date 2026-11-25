@@ -1,7 +1,4 @@
-import {
-	isFunction,
-	NOOP,
-} from '@vue/shared'
+import { isFunction, NOOP } from '@vue/shared'
 import type { TrackOpTypes, TriggerOpTypes } from './constants'
 import { setupOnTrigger } from './debug'
 import { activeEffectScope } from './effectScope'
@@ -59,6 +56,8 @@ export interface DebuggerOptions {
 export interface ReactiveEffectOptions extends DebuggerOptions {
 	scheduler?: EffectScheduler
 	onStop?: () => void
+	triggerSynchronously?: any
+	deferInitialRun?: any
 }
 
 export interface ReactiveEffectRunner<T = any> {
@@ -104,6 +103,7 @@ export const enum EffectFlags {
 }
 export const enum EffectFlags_2 {
 	None = 0,
+	toForceScheduledRun = 1,
 	// nested effects
 	Unvisited = 1 << 1,
 }
@@ -114,12 +114,17 @@ export class ReactiveEffect<T = any>
 	depsTail: Link | undefined = undefined
 	subs: Link | undefined = undefined
 	subsTail: Link | undefined = undefined
-	flags: number = ReactiveFlags.IsEffect | ReactiveFlags.Dirty
+	flags: number =
+		ReactiveFlags.IsEffect |
+		ReactiveFlags.Dirty |
+		EffectFlags.TriggerSynchronously
+	scheduledCb?: () => any
+	scheduler?: EffectScheduler
 
 	/**
 	 * @internal
 	 */
-	cleanups: (() => void)[] = []
+	cleanups: (() => void)[] | undefined = undefined
 	/**
 	 * @internal
 	 */
@@ -147,13 +152,13 @@ export class ReactiveEffect<T = any>
 		}
 
 		if (__TEST__) {
-			// @ts-ignore
+			// @ts-expect-error
 			this.EffectID = ++ReactiveEffectIdCtr
-			// @ts-ignore
+			// @ts-expect-error
 			this.getDeps = getDeps
-			// @ts-ignore
+			// @ts-expect-error
 			this.getDepLinks = getDepLinks
-			// @ts-ignore
+			// @ts-expect-error
 			this.getDepLinks2 = getDepLinks2
 		}
 	}
@@ -178,9 +183,35 @@ export class ReactiveEffect<T = any>
 		}
 	}
 
-	notify(dep?: ReactiveNode): void {
-		if (!(this.flags & EffectFlags.PAUSED) && this.dirty) {
-			this.run()
+	notify(): void {
+		const flags = this.flags
+		if (!(flags & EffectFlags.PAUSED)) {
+			if (flags & EffectFlags.TriggerSynchronously) {
+				let scheduler = this.scheduler
+				if (scheduler) {
+					if (!(flags & EffectFlags.STOP)) {
+						scheduler()
+					}
+				} else if (this.dirty) {
+					this.run()
+				}
+			} else {
+				if (flags & EffectFlags.IsScheduledRun) return
+				this.flags |= EffectFlags.IsScheduledRun
+				let scheduledCb = (this.scheduledCb ??= () => {
+					let flags = this.flags
+					if (!(flags & EffectFlags.IsScheduledRun)) {
+						return
+					}
+					this.flags &= ~EffectFlags.IsScheduledRun
+					if (!(flags & (EffectFlags.STOP | EffectFlags.PAUSED))) {
+						if (this.dirty) {
+							this.run()
+						}
+					}
+				})
+				queueMicrotask(scheduledCb)
+			}
 		}
 	}
 
@@ -276,9 +307,16 @@ export function effect<T = any>(
 		fn = (fn as ReactiveEffectRunner).effect.fn
 	}
 
+	var deferInitialRun
 	const e = new ReactiveEffect(fn)
 	if (options) {
-		const { onStop, scheduler } = options
+		const { onStop, scheduler, triggerSynchronously } = options
+		if (triggerSynchronously !== undefined && !triggerSynchronously) {
+			e.flags &= ~EffectFlags.TriggerSynchronously
+			if (options.deferInitialRun) {
+				deferInitialRun = true
+			}
+		}
 		if (onStop) {
 			const stop = e.stop.bind(e)
 			e.stop = () => {
@@ -287,11 +325,7 @@ export function effect<T = any>(
 			}
 		}
 		if (scheduler) {
-			e.notify = () => {
-				if (!(e.flags & (EffectFlags.PAUSED | EffectFlags.STOP))) {
-					scheduler()
-				}
-			}
+			e.scheduler = scheduler
 		}
 		if (__DEV__) {
 			e.onTrack = options.onTrack
@@ -299,7 +333,11 @@ export function effect<T = any>(
 		}
 	}
 	try {
-		e.run()
+		if (deferInitialRun) {
+			e.notify()
+		} else {
+			e.run()
+		}
 	} catch (err) {
 		e.stop()
 		throw err
@@ -368,12 +406,16 @@ export function resetTracking(): void {
 }
 
 export function cleanup(
-	sub: ReactiveNode & { cleanups: (() => void)[]; cleanupsLength: number },
+	sub: ReactiveNode & {
+		cleanups: (() => void)[] | undefined
+		cleanupsLength: number
+	},
 ): void {
 	const l = sub.cleanupsLength
 	if (l) {
+		const cleanups = sub.cleanups!
 		for (let i = 0; i < l; i++) {
-			sub.cleanups[i]()
+			cleanups[i]()
 		}
 		sub.cleanupsLength = 0
 	}
@@ -393,7 +435,8 @@ export function cleanup(
  */
 export function onEffectCleanup(fn: () => void, failSilently = false): void {
 	if (activeSub instanceof ReactiveEffect) {
-		activeSub.cleanups[activeSub.cleanupsLength++] = () => cleanupEffect(fn)
+		const cleanups = (activeSub.cleanups ??= [])
+		cleanups[activeSub.cleanupsLength++] = () => cleanupEffect(fn)
 	} else if (__DEV__ && !failSilently) {
 		warn(
 			`onEffectCleanup() was called when there was no active effect` +
@@ -414,7 +457,8 @@ function cleanupEffect(fn: () => void) {
 
 // EFFECT ASYNC ------------------------------------------------------------------------------------------------------------------------
 // Helpers -------------------------------------------------------------------------------------------------------
-const getFirstKey = <K>(map: Map<K, any> | Set<K>) => map.keys().next().value
+export const getFirstKey = <K>(map: Map<K, any> | Set<K>): K | undefined =>
+	map.keys().next().value
 export const pushUnique = (a: any[], v: any): any =>
 	a.indexOf(v) < 0 && a.push(v)
 function pushUniqueOrMoveToEnd<T>(array: T[], value: T): any {
@@ -436,7 +480,11 @@ function pushUniqueOrMoveToEnd<T>(array: T[], value: T): any {
 // Types ---------------------------------------------------------------------------------------------------------
 export interface SubscriberAsync extends ReactiveNode {
 	/** @internal */
-	track(dep: ReactiveNode, section?: SectionInfo): any
+	track(
+		dep: ReactiveNode,
+		section?: SectionInfo,
+		reactiveObjectProxy?: object,
+	): any
 	/** @internal */
 	observedDeps?: Set<ReactiveNode>
 }
@@ -471,7 +519,7 @@ type CleanupHandler = (wasAborted: boolean) => any
 export interface AsyncEffectHelperInterface {
 	resume<X>(something: X): X | undefined
 	section(
-		sectionID: string,
+		sectionID: String,
 		func: (helper: AsyncEffectHelperInterface) => any,
 		onSkippedCallback?: () => any,
 	): Promise<any>
@@ -577,7 +625,7 @@ async function section(
 ): Promise<any>
 async function section(
 	this: AsyncEffectHelper,
-	_sectionID: string | symbol | ((...params: any) => any),
+	_sectionID: string | Symbol | ((...params: any) => any),
 	_func?: (...params: any) => any,
 	skippedCb?: (...params: any) => any,
 	sectionFlags: SectionFlags | number = 0,
@@ -625,7 +673,7 @@ async function section(
 async function visitSection(
 	sectionInfo: SectionInfo,
 	runInfo: AsyncRunInfo,
-	caller_notification?: [hasFinished: boolean | any],
+	caller_notification?: [hasFinished: Boolean | any],
 	parentSection?: SectionInfo,
 	parentSection_runInfo?: AsyncRunInfoSectionInfo,
 	func?: (...params: any) => any,
@@ -635,7 +683,6 @@ async function visitSection(
 	let hasChanges: any = sectionInfo.flags2 & SectionFlags.DIRTY
 	const effect = runInfo.effect
 	const runInfo_Sections = runInfo.Sections!
-	const helper = runInfo.helper!
 	const _func = func || sectionInfo.closure
 	const effectFlags = effect.flags
 
@@ -689,7 +736,8 @@ async function visitSection(
 			++sectionInfo.concurrentSectionRuns
 			let prevSection = runInfo.currentSection
 			runInfo.currentSection = sectionInfo
-			let collectingDeps = run_sectionInfo[AsyncRunInfoSectionInfo_index.collectingDeps]
+			let collectingDeps =
+				run_sectionInfo[AsyncRunInfoSectionInfo_index.collectingDeps]
 			let collectingDeps_previous = sectionInfo.collectingDeps_current
 			sectionInfo.collectingDeps_current = collectingDeps
 			sectionInfo.flags2 &= ~SectionFlags.DIRTY
@@ -1026,9 +1074,7 @@ function addSectionCleanup(
 
 // HELPER -------------------------------------------------------------------------------------------
 export class AsyncEffectHelper implements AsyncEffectHelperInterface {
-	constructor(
-		public effect: ReactiveEffectAsync,
-	) { }
+	constructor(public effect: ReactiveEffectAsync) { }
 
 	section: typeof section = section
 	resume<X>(callback: X extends Promise<unknown> ? X : X): X
@@ -1239,6 +1285,7 @@ export class ReactiveEffectAsync
 	children?: Array<ReactiveEffectNestableInterface>
 	parent?: ReactiveEffectNestableInterface
 	private runIdCtr?: number
+	scheduledCb?: () => any
 	onBeforeStart?: (runPromise: Promise<any>) => any
 
 	ID?: string // DEV
@@ -1315,7 +1362,7 @@ export class ReactiveEffectAsync
 
 		if (__TEST__) {
 			this.runIdCtr = 0
-			// @ts-ignore
+			// @ts-expect-error
 			this.EffectID = ++ReactiveEffectIdCtr
 			this.getDeps = getDeps2
 			this.getDeps3 = getDeps3
@@ -1340,154 +1387,7 @@ export class ReactiveEffectAsync
 		child.parent = this
 	}
 
-	endRun(run: AsyncRunInfo, aborted?: boolean, isError?: any): void {
-		if (run) {
-			try {
-				if (run.flags & (RunInfoFlags.Ended | RunInfoFlags.Aborted)) {
-					return
-				}
-				let flags = this.flags
-				var isScheduledReRunOnAbort
-				if (aborted) {
-					run.flags |= RunInfoFlags.Aborted
-				}
-				run.flags |= RunInfoFlags.Ended
-				this.runs.delete(run)
-
-				const wasInterrupted = aborted || isError
-				let EnabledSections = flags & EffectFlags.EnabledSections
-				let isLivetracking = flags & EffectFlags.LIVETRACKING
-				if (isLivetracking) {
-					if (wasInterrupted) {
-						let depLink = this.deps
-						while (depLink) {
-							depLink.tracking_Islinked = false
-							depLink = depLink.nextDep
-						}
-					}
-				}
-				if (!this.runs.size || wasInterrupted) {
-					this.lastTrackedDepLink = undefined
-					unsetDepLinkFlags(this, LinkFlags.TRACKED | LinkFlags.NOTIFIED)
-				}
-
-				let hasCleanupErrors: any
-				if (aborted) {
-					if (EnabledSections) {
-						let infos = run.Sections!
-						let hasFinishedSections
-						for (let i = infos.length - 2; i >= 0; i -= 2) {
-							let sectionInfo = infos[i] as SectionInfo
-							let sectionRunInfo = infos[i + 1] as AsyncRunInfoSectionInfo
-							if (!sectionRunInfo[AsyncRunInfoSectionInfo_index.hasFinished]) {
-								exitSection(sectionInfo, run, aborted, sectionRunInfo)
-							} else {
-								hasFinishedSections = true
-							}
-						}
-					} else {
-						if (isLivetracking && !(flags & EffectFlags.STOP)) {
-							let lastActiveDeps = this.activeDeps ?? []
-							const prevEffect = startTracking(this)
-							for (const dep of lastActiveDeps) {
-								link(dep, this)
-							}
-							endTracking(this, prevEffect)
-						}
-					}
-				}
-
-				hasCleanupErrors ||= _cleanup(run.effectRunCleanups, aborted)
-				let deferred = run.deferredEffectCleanups
-				if (deferred?.length) {
-					if (aborted || flags & EffectFlags.STOP) {
-						hasCleanupErrors ||= _cleanup(deferred, aborted)
-					} else {
-						; (this.deferredCleanups ??= []).push(...deferred)
-					}
-				}
-
-				if (hasCleanupErrors) {
-					this.flags = flags &= ~(
-						EffectFlags.ScheduleRecursiveRerun |
-						EffectFlags.ScheduleRunAfterCurrentRun
-					)
-				}
-				var toRecurse: any = flags & EffectFlags.ScheduleRecursiveRerun
-				if (toRecurse) {
-					this.flags =
-						(this.flags &
-							~(
-								EffectFlags.ScheduleRunAfterCurrentRun |
-								EffectFlags.ScheduleRecursiveRerun
-							)) |
-						ReactiveFlags.PendingNotification
-					if (this.dirty) {
-						this.abortedRun = run
-					} else {
-						toRecurse = false
-					}
-				}
-
-				if (!this.runs.size) {
-					this.flags &= ~EffectFlags.RUNNING
-					if (!toRecurse && flags & EffectFlags.ScheduleRunAfterCurrentRun) {
-						this.scheduleRun(true)
-						const ScheduledNewRunOnAbort =
-							EffectFlags.AbortRunOnRetrigger |
-							EffectFlags.ScheduleRunAfterCurrentRun
-						if (
-							aborted &&
-							(flags & ScheduledNewRunOnAbort) === ScheduledNewRunOnAbort
-						) {
-							isScheduledReRunOnAbort = true
-							this.abortedRun = run
-						}
-					}
-				}
-
-				if (
-					EnabledSections &&
-					!(wasInterrupted || flags & EffectFlags.STATELESS)
-				) {
-					if (run.onRunStart) {
-						this.onRunStart = run.onRunStart
-					}
-					if (run.onRunEnd) {
-						this.onRunEnd = run.onRunEnd
-					}
-				}
-
-				if (run.collectingChildEffects || this.children) {
-					updateChildEffects(aborted, this, run.collectingChildEffects)
-				}
-
-				if (toRecurse) {
-					this.run()
-				} else {
-					let numDeps = (this.rootSection ?? this).activeDeps?.size
-					if (
-						!numDeps &&
-						flags & EffectFlags.StopEffectIfNoDeps &&
-						!(flags & EffectFlags.ManualHandling) &&
-						!this.runs.size &&
-						!(this.flags & EffectFlags.IsScheduledRun)
-					) {
-						this.stop()
-					}
-				}
-			} finally {
-				if (!isScheduledReRunOnAbort && !toRecurse) {
-					run.resolver!()
-				}
-			}
-		}
-	}
-
-	scheduleRun(
-		forceRun?: any,
-		forceSync?: any,
-	): any {
+	scheduleRun(forceRun?: any, forceSync?: any): any {
 		if (forceSync) {
 			this.flags &= ~(
 				EffectFlags.ScheduleRunAfterCurrentRun |
@@ -1498,7 +1398,8 @@ export class ReactiveEffectAsync
 		}
 		if (this.flags & EffectFlags.IsScheduledRun) return
 		this.flags |= EffectFlags.IsScheduledRun
-		queueMicrotask(() => {
+		if (forceRun) this.flags2 |= EffectFlags_2.toForceScheduledRun
+		let scheduledCb = (this.scheduledCb ??= () => {
 			let flags = this.flags
 			if (!(flags & EffectFlags.IsScheduledRun)) {
 				return
@@ -1512,31 +1413,27 @@ export class ReactiveEffectAsync
 				!(flags & (EffectFlags.STOP | EffectFlags.PAUSED)) &&
 				(flags & EffectFlags.REENTRANT || !(flags & EffectFlags.RUNNING))
 			) {
-				if (this.dirty || forceRun) {
+				let dirty = this.dirty
+				let forceRun = this.flags2 & EffectFlags_2.toForceScheduledRun
+				if (forceRun) {
+					this.flags2 &= ~EffectFlags_2.toForceScheduledRun
+					this.run()
+				} else if (dirty) {
 					this.run()
 				}
 			}
 		})
+		queueMicrotask(scheduledCb)
 		return true
 	}
 
-	abortRunsIfWanted(eventFlag: number): boolean {
-		let flag_runningAbortOnEvent = EffectFlags.RUNNING | eventFlag
-		if ((this.flags & flag_runningAbortOnEvent) === flag_runningAbortOnEvent) {
-			for (const run of this.runs) {
-				this.endRun(run, true)
-			}
-			return true
-		}
-		return false
-	}
 	abort(toIncludeChildren: any = true): void {
 		this.flags &= ~(
 			EffectFlags.ScheduleRunAfterCurrentRun |
 			EffectFlags.ScheduleRecursiveRerun |
 			EffectFlags.IsScheduledRun
 		)
-		this.abortRunsIfWanted(EffectFlags.RUNNING)
+		abortRunsIfWanted(this, EffectFlags.RUNNING)
 		if (toIncludeChildren) {
 			let children = this.children
 			if (children) {
@@ -1555,7 +1452,7 @@ export class ReactiveEffectAsync
 				unlink(sub)
 			}
 			this.flags |= EffectFlags.STOP
-			this.abortRunsIfWanted(EffectFlags.AbortRunOnStop)
+			abortRunsIfWanted(this, EffectFlags.AbortRunOnStop)
 			let children = this.children
 			if (children) {
 				for (const child of children) {
@@ -1568,7 +1465,7 @@ export class ReactiveEffectAsync
 
 	pause(toIncludeChildren: any = true): void {
 		this.flags |= EffectFlags.PAUSED
-		this.abortRunsIfWanted(EffectFlags.AbortRunOnPause)
+		abortRunsIfWanted(this, EffectFlags.AbortRunOnPause)
 		if (toIncludeChildren) {
 			let children = this.children
 			if (children) {
@@ -1605,8 +1502,6 @@ export class ReactiveEffectAsync
 		let flags = this.flags
 		let isLivetracking = flags & EffectFlags.LIVETRACKING
 		let isReentrant = flags & EffectFlags.REENTRANT
-		const rootSection = this.rootSection!
-		let currentSub = rootSection ?? this
 		flags |= EffectFlags.RUNNING
 		const EnabledSections = flags & EffectFlags.EnabledSections
 		var helper = new AsyncEffectHelper(this)
@@ -1695,8 +1590,7 @@ export class ReactiveEffectAsync
 						false,
 					)
 				}
-			}
-			finally {
+			} finally {
 				runInfo.flags &= ~RunInfoFlags.RunningInitialSyncPart
 			}
 			if (runInfo.flags & RunInfoFlags.Aborted) {
@@ -1731,7 +1625,7 @@ export class ReactiveEffectAsync
 			rejecter(err)
 			isError = true
 		} finally {
-			this.endRun(runInfo, false, isError)
+			endRun(this, runInfo, false, isError)
 		}
 	}
 	run(): Promise<any> | void {
@@ -1856,7 +1750,7 @@ export class ReactiveEffectAsync
 		let flags = this.flags
 		if (flags & EffectFlags.RUNNING && !(flags & EffectFlags.REENTRANT)) {
 			this.flags |= EffectFlags.ScheduleRunAfterCurrentRun
-			this.abortRunsIfWanted(EffectFlags.AbortRunOnRetrigger)
+			abortRunsIfWanted(this, EffectFlags.AbortRunOnRetrigger)
 		} else {
 			return this.scheduleRun(toForce, flags & EffectFlags.TriggerSynchronously)
 		}
@@ -1879,9 +1773,7 @@ export class ReactiveEffectAsync
 			}
 			if (toTrack) {
 				const sub = section ?? this
-				if (
-					flags & EffectFlags.LIVETRACKING
-				) {
+				if (flags & EffectFlags.LIVETRACKING) {
 					link(dep, sub)
 				}
 				let run = sub.activeRun!
@@ -1903,7 +1795,7 @@ export class ReactiveEffectAsync
 		var result
 		while (true) {
 			if (this.flags & EffectFlags.IsScheduledRun) {
-				null
+				await null
 				continue
 			}
 			let num = this.runs.size
@@ -1950,6 +1842,169 @@ export class ReactiveEffectAsync
 		}
 	}
 }
+
+function endRun(
+	effect: ReactiveEffectAsync,
+	run: AsyncRunInfo,
+	aborted?: Boolean,
+	isError?: any,
+): void {
+	if (run) {
+		try {
+			if (run.flags & (RunInfoFlags.Ended | RunInfoFlags.Aborted)) {
+				return
+			}
+			let flags = effect.flags
+			var isScheduledReRunOnAbort
+			if (aborted) {
+				run.flags |= RunInfoFlags.Aborted
+			}
+			run.flags |= RunInfoFlags.Ended
+			effect.runs.delete(run)
+
+			const wasInterrupted = aborted || isError
+			let EnabledSections = flags & EffectFlags.EnabledSections
+			let isLivetracking = flags & EffectFlags.LIVETRACKING
+			if (isLivetracking) {
+				if (wasInterrupted) {
+					let depLink = effect.deps
+					while (depLink) {
+						depLink.tracking_Islinked = false
+						depLink = depLink.nextDep
+					}
+				}
+			}
+			if (!effect.runs.size || wasInterrupted) {
+				effect.lastTrackedDepLink = undefined
+				unsetDepLinkFlags(effect, LinkFlags.TRACKED | LinkFlags.NOTIFIED)
+			}
+
+			let hasCleanupErrors: any
+			if (aborted) {
+				if (EnabledSections) {
+					let infos = run.Sections!
+					let hasFinishedSections
+					for (let i = infos.length - 2; i >= 0; i -= 2) {
+						let sectionInfo = infos[i] as SectionInfo
+						let sectionRunInfo = infos[i + 1] as AsyncRunInfoSectionInfo
+						if (!sectionRunInfo[AsyncRunInfoSectionInfo_index.hasFinished]) {
+							exitSection(sectionInfo, run, aborted, sectionRunInfo)
+						} else {
+							hasFinishedSections = true
+						}
+					}
+				} else {
+					if (isLivetracking && !(flags & EffectFlags.STOP)) {
+						let lastActiveDeps = effect.activeDeps ?? []
+						const prevEffect = startTracking(effect)
+						for (const dep of lastActiveDeps) {
+							link(dep, effect)
+						}
+						endTracking(effect, prevEffect)
+					}
+				}
+			}
+
+			hasCleanupErrors ||= _cleanup(run.effectRunCleanups, aborted)
+			let deferred = run.deferredEffectCleanups
+			if (deferred?.length) {
+				if (aborted || flags & EffectFlags.STOP) {
+					hasCleanupErrors ||= _cleanup(deferred, aborted)
+				} else {
+					; (effect.deferredCleanups ??= []).push(...deferred)
+				}
+			}
+
+			if (hasCleanupErrors) {
+				effect.flags = flags &= ~(
+					EffectFlags.ScheduleRecursiveRerun |
+					EffectFlags.ScheduleRunAfterCurrentRun
+				)
+			}
+			var toRecurse: any = flags & EffectFlags.ScheduleRecursiveRerun
+			if (toRecurse) {
+				effect.flags =
+					(effect.flags &
+						~(
+							EffectFlags.ScheduleRunAfterCurrentRun |
+							EffectFlags.ScheduleRecursiveRerun
+						)) |
+					ReactiveFlags.PendingNotification
+				if (effect.dirty) {
+					effect.abortedRun = run
+				} else {
+					toRecurse = false
+				}
+			}
+
+			if (!effect.runs.size) {
+				effect.flags &= ~EffectFlags.RUNNING
+				if (!toRecurse && flags & EffectFlags.ScheduleRunAfterCurrentRun) {
+					effect.scheduleRun(true)
+					const ScheduledNewRunOnAbort =
+						EffectFlags.AbortRunOnRetrigger |
+						EffectFlags.ScheduleRunAfterCurrentRun
+					if (
+						aborted &&
+						(flags & ScheduledNewRunOnAbort) === ScheduledNewRunOnAbort
+					) {
+						isScheduledReRunOnAbort = true
+						effect.abortedRun = run
+					}
+				}
+			}
+
+			if (
+				EnabledSections &&
+				!(wasInterrupted || flags & EffectFlags.STATELESS)
+			) {
+				if (run.onRunStart) {
+					effect.onRunStart = run.onRunStart
+				}
+				if (run.onRunEnd) {
+					effect.onRunEnd = run.onRunEnd
+				}
+			}
+
+			if (run.collectingChildEffects || effect.children) {
+				updateChildEffects(aborted, effect, run.collectingChildEffects)
+			}
+
+			if (toRecurse) {
+				effect.run()
+			} else {
+				let numDeps = (effect.rootSection ?? effect).activeDeps?.size
+				if (
+					!numDeps &&
+					flags & EffectFlags.StopEffectIfNoDeps &&
+					!(flags & EffectFlags.ManualHandling) &&
+					!effect.runs.size &&
+					!(effect.flags & EffectFlags.IsScheduledRun)
+				) {
+					effect.stop()
+				}
+			}
+		} finally {
+			if (!isScheduledReRunOnAbort && !toRecurse) {
+				run.resolver!()
+			}
+		}
+	}
+}
+function abortRunsIfWanted(
+	effect: ReactiveEffectAsync,
+	eventFlag: number,
+): Boolean {
+	let flag_runningAbortOnEvent = EffectFlags.RUNNING | eventFlag
+	if ((effect.flags & flag_runningAbortOnEvent) === flag_runningAbortOnEvent) {
+		for (const run of effect.runs) {
+			endRun(effect, run, true)
+		}
+		return true
+	}
+	return false
+}
+
 function finalizeTracktingAndRemoveUnusedDeps(
 	runInfo: AsyncRunInfo,
 	sub: ReactiveEffectAsync | SectionInfo,
@@ -2055,10 +2110,7 @@ export function isCollected(
 	}
 	return false
 }
-function onRunStart(
-	this: AsyncEffectHelper,
-	func?: (() => any) | any,
-): void {
+function onRunStart(this: AsyncEffectHelper, func?: (() => any) | any): void {
 	return onRunHook(this.effect, func, true)
 }
 function onRunEnd(this: AsyncEffectHelper, func?: (() => any) | any): void {
@@ -2150,12 +2202,17 @@ export const setConstraint = (
 		effect.whitelist = depConstraint
 	}
 }
+
 export function observeDependenciesIn(
 	dependencies: ListedDependencies,
+	includeReactiveObjectsArray?: any[],
 ): Set<ReactiveNode> {
 	let observedDeps = (ObservingSubscriber.observedDeps =
 		new Set<ReactiveNode>())
-	const prevEffect = setActiveSub(ObservingSubscriber)
+	if (includeReactiveObjectsArray) {
+		ObservingSubscriber.observedReacitveObjects = includeReactiveObjectsArray
+	}
+	const prevEffect = setActiveSub(ObservingSubscriber as any)
 	try {
 		if (Array.isArray(dependencies)) {
 			for (let i = 0; i < dependencies.length; i++) {
@@ -2165,7 +2222,7 @@ export function observeDependenciesIn(
 					let [obj, prop] = ref
 					obj[prop]
 				} else {
-					// @ts-ignore
+					// @ts-expect-error
 					ref.value
 				}
 			}
@@ -2174,20 +2231,29 @@ export function observeDependenciesIn(
 		} else if (dependencies instanceof Dep) {
 			observedDeps.add(dependencies)
 		} else {
-			// @ts-ignore
+			// @ts-expect-error
 			dependencies.value
 		}
 	} finally {
 		setActiveSub(prevEffect)
 		ObservingSubscriber.observedDeps = null
+		if (includeReactiveObjectsArray) {
+			ObservingSubscriber.observedReacitveObjects = null
+		}
 	}
 	return observedDeps
 }
-export const ObservingSubscriber: any = {
+export const ObservingSubscriber = {
 	flags: EffectFlags.ASYNC as EffectFlags,
 	observedDeps: null as Set<ReactiveNode> | null,
-	track(dep: ReactiveNode) {
-		this.observedDeps.add(dep)
+	observedReacitveObjects: null as any[] | null,
+	track(dep: ReactiveNode, _?: any, reactiveObject?: any) {
+		let { observedDeps, observedReacitveObjects } = this
+		let size = observedDeps!.size
+		observedDeps!.add(dep)
+		if (observedDeps!.size > size && observedReacitveObjects) {
+			observedReacitveObjects.push(reactiveObject)
+		}
 		return false
 	},
 }
@@ -2292,15 +2358,13 @@ const pauseOnUnvisit = (
 	allowAbort?: any,
 ): void => {
 	if (
-		!(
-			child.flags &
-			(EffectFlags.PersistentChildEffect | EffectFlags.STOP)
-		) &&
+		!(child.flags & (EffectFlags.PersistentChildEffect | EffectFlags.STOP)) &&
 		!(child.flags2 & EffectFlags_2.Unvisited)
 	) {
 		child.flags |= EffectFlags.PAUSED | EffectFlags.PausedOnUnvisit
 		if (allowAbort) {
-			; (child as ReactiveEffectAsync).abortRunsIfWanted(
+			abortRunsIfWanted(
+				child as ReactiveEffectAsync,
 				EffectFlags.AbortRunOnPause,
 			)
 		}
@@ -2334,4 +2398,3 @@ const resumeOnVisit = (
 		}
 	}
 }
-

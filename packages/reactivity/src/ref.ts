@@ -8,9 +8,9 @@ import {
 	isSymbol,
 } from '@vue/shared'
 import type { ComputedRef, WritableComputedRef } from './computed'
-import { ReactiveFlags, TrackOpTypes, TriggerOpTypes } from './constants'
+import { ReactiveObjectFlags, TrackOpTypes, TriggerOpTypes } from './constants'
 import { endTrigger, onTrack, startTrigger } from './debug'
-import { getDepFromReactive } from './dep'
+import { Dep, getDepFromReactive } from './dep'
 import {
 	type Builtin,
 	type ShallowReactiveBrand,
@@ -24,7 +24,6 @@ import {
 } from './reactive'
 import {
 	type Link,
-	LinkFlags,
 	type ReactiveNode,
 	ReactiveFlags as _ReactiveFlags,
 	activeSub,
@@ -32,13 +31,10 @@ import {
 	flush,
 	link,
 	notifySubs,
-	shallowPropagateDirtinessToAllSubs,
+	setActiveSub,
 	shallowPropagateDirtinessToAllSubsSimple,
 } from './system'
-import {
-	EffectFlags,
-	SubscriberAsync,
-} from './effect'
+import { EffectFlags, observeDependenciesIn, SubscriberAsync } from './effect'
 import { getSubs } from './testHelpers'
 
 declare const RefSymbol: unique symbol
@@ -70,7 +66,7 @@ export interface Ref<T = any, S = T> {
 export function isRef<T>(r: Ref<T> | unknown): r is Ref<T>
 /*@__NO_SIDE_EFFECTS__*/
 export function isRef(r: any): r is Ref {
-	return r ? r[ReactiveFlags.IS_REF] === true : false
+	return r ? r[ReactiveObjectFlags.IS_REF] === true : false
 }
 
 /**
@@ -161,7 +157,7 @@ class RefImpl<T = any> implements ReactiveNode {
 		this._oldValue = this._rawValue = wrap ? toRaw(value) : value
 		this._value = wrap ? wrap(value) : value
 		this._wrap = wrap
-		this[ReactiveFlags.IS_SHALLOW] = !wrap
+		this[ReactiveObjectFlags.IS_SHALLOW] = !wrap
 
 		if (__TEST__) {
 			// @ts-ignore
@@ -189,7 +185,7 @@ class RefImpl<T = any> implements ReactiveNode {
 	set value(newValue) {
 		const oldValue = this._rawValue
 		const useDirectValue =
-			this[ReactiveFlags.IS_SHALLOW] ||
+			this[ReactiveObjectFlags.IS_SHALLOW] ||
 			isShallow(newValue) ||
 			isReadonly(newValue)
 		newValue = useDirectValue ? newValue : toRaw(newValue)
@@ -344,7 +340,7 @@ export function toValue<T>(source: MaybeRefOrGetter<T>): T {
 
 const shallowUnwrapHandlers: ProxyHandler<any> = {
 	get: (target, key, receiver) =>
-		key === ReactiveFlags.RAW
+		key === ReactiveObjectFlags.RAW
 			? target
 			: unref(Reflect.get(target, key, receiver)),
 	set: (target, key, value, receiver) => {
@@ -390,7 +386,7 @@ class CustomRefImpl<T, S = T> implements ReactiveNode {
 	private readonly _get: ReturnType<CustomRefFactory<T, S>>['get']
 	private readonly _set: ReturnType<CustomRefFactory<T, S>>['set']
 
-	public readonly [ReactiveFlags.IS_REF] = true
+	public readonly [ReactiveObjectFlags.IS_REF] = true
 
 	public _value: T = undefined!
 
@@ -467,12 +463,12 @@ export function toRefs<T extends object>(object: T): ToRefs<T> {
 }
 
 class ObjectRefImpl<T extends object, K extends keyof T> {
-	public readonly [ReactiveFlags.IS_REF] = true
+	public readonly [ReactiveObjectFlags.IS_REF] = true
 	public _value: T[K] = undefined!
 
 	private readonly _raw: T
 	private readonly _key: K
-	private readonly _shallow: boolean
+	private readonly _shallow: any
 
 	constructor(
 		private readonly _object: T,
@@ -490,7 +486,7 @@ class ObjectRefImpl<T extends object, K extends keyof T> {
 			// Otherwise, check each proxy layer for unwrapping
 			do {
 				shallow = !isProxy(obj) || isShallow(obj)
-			} while (shallow && (obj = (obj as Target)[ReactiveFlags.RAW]))
+			} while (shallow && (obj = (obj as Target)[ReactiveObjectFlags.RAW]))
 		}
 
 		this._shallow = shallow
@@ -505,15 +501,31 @@ class ObjectRefImpl<T extends object, K extends keyof T> {
 	}
 
 	set value(newVal) {
-		if (this._shallow && isRef(this._raw[this._key])) {
-			const nestedRef = this._object[this._key]
-			if (isRef(nestedRef)) {
-				nestedRef.value = newVal
-				return
+		const shallow = this._shallow
+		if (shallow) {
+			if (isRef(this._raw[this._key])) {
+				const nestedRef = this._object[this._key]
+				if (isRef(nestedRef)) {
+					nestedRef.value = newVal
+					return
+				}
 			}
 		}
 
 		this._object[this._key] = newVal
+	}
+
+	set replaceValue(newVal: any) {
+		let { _key, _raw, _object } = this
+		let oldValueRaw = _object[_key]
+		if (oldValueRaw === newVal) {
+			return
+		}
+		let prevSub = setActiveSub()
+		let oldValue = _object[_key]
+		setActiveSub(prevSub)
+		_raw[_key] = (oldValue === false ? null : false) as any
+		_object[_key] = newVal
 	}
 
 	get dep(): ReactiveNode | undefined {
@@ -521,9 +533,16 @@ class ObjectRefImpl<T extends object, K extends keyof T> {
 	}
 }
 
+// ref.v alias of ref.value
+Object.defineProperty(
+	ObjectRefImpl.prototype,
+	'v',
+	Object.getOwnPropertyDescriptor(ObjectRefImpl.prototype, 'value')!,
+)
+
 class GetterRefImpl<T> {
-	public readonly [ReactiveFlags.IS_REF] = true
-	public readonly [ReactiveFlags.IS_READONLY] = true
+	public readonly [ReactiveObjectFlags.IS_REF] = true
+	public readonly [ReactiveObjectFlags.IS_READONLY] = true
 	public _value: T = undefined!
 
 	constructor(private readonly _getter: () => T) { }
@@ -532,7 +551,12 @@ class GetterRefImpl<T> {
 	}
 }
 
-export type ToRef<T> = IfAny<T, Ref<T>, [T] extends [Ref] ? T : Ref<T>>
+type RefWithReplaceValue<T> = Ref<T> & { set replaceValue(v: any) }
+export type ToRef<T> = IfAny<
+	T,
+	RefWithReplaceValue<T>,
+	[T] extends [Ref] ? T : RefWithReplaceValue<T>
+>
 
 /**
  * Used to normalize values / refs / getters into refs.
@@ -616,6 +640,52 @@ function propertyToRef(
 	defaultValue?: unknown,
 ) {
 	return new ObjectRefImpl(source, key, defaultValue) as any
+}
+
+export function refFromReactiveProp(
+	propAccessFunc: () => any,
+	multiple: true | 1,
+	allowSymbolKeys?: any,
+): (RefWithReplaceValue<any> | undefined)[]
+export function refFromReactiveProp(
+	propAccessFunc: () => any,
+	multiple?: any,
+	allowSymbolKeys?: any,
+): RefWithReplaceValue<any> | undefined
+export function refFromReactiveProp(
+	propAccessFunc: () => any,
+	multiple?: any,
+	allowSymbolKeys?: any,
+):
+	| (RefWithReplaceValue<any> | undefined)
+	| (RefWithReplaceValue<any> | undefined)[] {
+	let reactiveObjects = [] as any[]
+	let deps = observeDependenciesIn(propAccessFunc, reactiveObjects)
+	if (multiple) {
+		return [...deps].map((dep, i) => {
+			let key = (dep as Dep).key as any
+			let reactiveObject = reactiveObjects[i]
+			if (reactiveObject && key && (allowSymbolKeys || !isSymbol(key))) {
+				return new ObjectRefImpl(reactiveObject, key) as any
+			}
+		})
+	} else {
+		let _dep: Dep | undefined,
+			key: any,
+			i = 0
+		for (const dep of deps) {
+			key = (dep as Dep).key as any
+			if (key && (allowSymbolKeys || !isSymbol(key))) {
+				_dep = dep as Dep
+				break
+			}
+			++i
+		}
+		let reactiveObject = reactiveObjects[i]
+		if (_dep && reactiveObject) {
+			return new ObjectRefImpl(reactiveObject, key) as any
+		}
+	}
 }
 
 /**

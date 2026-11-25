@@ -1,13 +1,13 @@
-import { extend } from '@vue/shared'
 import {
+	ReactiveEffect,
 	rootSectionID,
 	SectionFlags,
 	SectionInfo,
 	type DebuggerEventExtraInfo,
 	type ReactiveEffectAsync,
-	type ReactiveEffectOptions,
 } from './effect'
 import { type Link, ReactiveFlags, type ReactiveNode } from './system'
+import { Dep } from './dep'
 
 export const triggerEventInfos: DebuggerEventExtraInfo[] = []
 
@@ -49,7 +49,7 @@ export function showSubs(dep: ReactiveNode): string[] {
 export function showDeps(sub: ReactiveNode): string[] {
 	return getDeps(sub).map(b => {
 		// @ts-ignore
-		return `${b.ID ?? b.id} ${b.flags & ReactiveFlags.IsComputed ? ' (Computed)' : b.key ? `(Prop: "${b.key}")` : '(Ref)'} ${b.flags & ReactiveFlags.DIRTY ? ' (DIRTY)' : ''}`
+		return `${b.ID ?? b.id} ${b.flags & ReactiveFlags.IsComputed ? ' (Computed)' : (b as Dep).key ? `(Prop: "${(b as Dep).key}")` : '(Ref)'} ${b.flags & ReactiveFlags.DIRTY ? ' (DIRTY)' : ''}`
 	})
 }
 
@@ -58,11 +58,13 @@ export function getActiveDeps(e: ReactiveEffectAsync | SectionInfo): any {
 	e ??= this
 	return [...(e.activeDeps || [])]
 }
-export function getDeps2(e: ReactiveEffectAsync | SectionInfo): any {
+export function getDeps2(
+	e: ReactiveEffectAsync | SectionInfo | ReactiveEffect,
+): any {
 	// @ts-ignore
 	e ??= this
 	if ((e as ReactiveEffectAsync).rootSection) {
-		return [...(e.activeDeps || [])]
+		return [...((e as ReactiveEffectAsync).activeDeps || [])]
 	}
 	// @ts-ignore
 	let d = e.deps
@@ -78,10 +80,10 @@ export function getDeps2(e: ReactiveEffectAsync | SectionInfo): any {
 	}
 	return a
 }
-export function getDeps3(e: ReactiveEffectAsync): any {
+export function getDeps3(e: ReactiveEffectAsync | ReactiveEffect): any {
 	// @ts-ignore
 	e ??= this
-	return getDeps2(e).map((n: any) => n.id || n.ID || n.key)
+	return getDeps2(e).map((n: any) => n.id || n.ID || (n as Dep).key)
 }
 // @ts-ignore
 export function getCollectedDeps(e: ReactiveEffectAsync): any {
@@ -98,7 +100,7 @@ export function getDepLinks(e: ReactiveEffectAsync): any {
 	return links.map(
 		(d: Link) =>
 			// @ts-ignore
-			`d:{id:${d.dep.DepID ?? d.dep.id ?? d.dep.ID}, k:${d.dep.key?.toString() || ''}}, linked:${d.tracking_Islinked}`,
+			`d:{id:${d.dep.DepID ?? d.dep.id ?? d.dep.ID}, k:${(d.dep as Dep).key?.toString() || ''}}, linked:${d.tracking_Islinked}`,
 	)
 }
 // @ts-ignore

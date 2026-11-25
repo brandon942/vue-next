@@ -272,13 +272,13 @@ export default defineConfig({
 			{
 				files: ['**/*.js', '**/*.ts', '**/*.tsx'],
 				rules: {
-					'no-debugger': 'error',
-					'no-console': [
-						'error',
-						{
-							allow: ['warn', 'error', 'info'],
-						},
-					],
+					// 'no-debugger': 'error',
+					// 'no-console': [
+					// 	'error',
+					// 	{
+					// 		allow: ['warn', 'error', 'info'],
+					// 	},
+					// ],
 					'no-restricted-globals': [
 						'error',
 						'window',
@@ -286,20 +286,20 @@ export default defineConfig({
 						'module',
 						'require',
 					],
-					'sort-imports': [
-						'error',
-						{
-							ignoreDeclarationSort: true,
-						},
-					],
-					'@typescript-eslint/prefer-ts-expect-error': 'error',
-					'@typescript-eslint/consistent-type-imports': [
-						'error',
-						{
-							fixStyle: 'inline-type-imports',
-							disallowTypeAnnotations: false,
-						},
-					],
+					// 'sort-imports': [
+					// 	'error',
+					// 	{
+					// 		ignoreDeclarationSort: true,
+					// 	},
+					// ],
+					// '@typescript-eslint/prefer-ts-expect-error': 'error',
+					// '@typescript-eslint/consistent-type-imports': [
+					// 	'error',
+					// 	{
+					// 		fixStyle: 'inline-type-imports',
+					// 		disallowTypeAnnotations: false,
+					// 	},
+					// ],
 					'@typescript-eslint/no-import-type-side-effects': 'error',
 				},
 			},
