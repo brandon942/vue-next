@@ -9,18 +9,20 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const arr = reactive(rawArray)
+    let arr = reactive(rawArray)
 
     const name = `track for loop, ${amount} elements`
     test(name, async ({ benchmark }) => {
       await benchmark(() => {
         let sum = 0
-        effect(() => {
+        const e = effect(() => {
           for (let i = 0; i < arr.length; i++) {
             sum += arr[i]
           }
         })
+        // e.effect.stop()
       })
+      arr = null
     })
   }
 
@@ -29,7 +31,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const arr = reactive(rawArray)
+    let arr = reactive(rawArray)
 
     const name = `track manual reactiveReadArray, ${amount} elements`
     test(name, async ({ benchmark }) => {
@@ -42,6 +44,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
           }
         })
       })
+      arr = null
     })
   }
 
@@ -50,7 +53,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const arr = reactive(rawArray)
+    let arr = reactive(rawArray)
 
     const name = `track iteration, ${amount} elements`
     test(name, async ({ benchmark }) => {
@@ -62,6 +65,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
           }
         })
       })
+      arr = null
     })
   }
 
@@ -70,7 +74,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const arr = reactive(rawArray)
+    let arr = reactive(rawArray)
 
     const name = `track forEach, ${amount} elements`
     test(name, async ({ benchmark }) => {
@@ -80,6 +84,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
           arr.forEach(x => (sum += x))
         })
       })
+      arr = null
     })
   }
 
@@ -88,7 +93,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const arr = reactive(rawArray)
+    let arr = reactive(rawArray)
 
     const name = `track reduce, ${amount} elements`
     test(name, async ({ benchmark }) => {
@@ -98,6 +103,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
           sum = arr.reduce((v, a) => a + v, 0)
         })
       })
+      arr = null
     })
   }
 
@@ -106,7 +112,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const r = reactive(rawArray)
+    let r = reactive(rawArray)
     effect(() => r.reduce((v, a) => a + v, 0))
 
     const name = `trigger index mutation (1st only), tracked with reduce, ${amount} elements`
@@ -114,6 +120,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
       await benchmark(() => {
         r[0]++
       })
+      r = null
     })
   }
 
@@ -122,7 +129,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const r = reactive(rawArray)
+    let r = reactive(rawArray)
     effect(() => r.reduce((v, a) => a + v, 0))
 
     const name = `trigger index mutation (all), tracked with reduce, ${amount} elements`
@@ -132,6 +139,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
           r[i]++
         }
       })
+      r = null
     })
   }
 
@@ -140,7 +148,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const arr = reactive(rawArray)
+    let arr = reactive(rawArray)
     let sum = 0
     effect(() => {
       for (let x of arr) {
@@ -153,6 +161,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
       await benchmark(() => {
         arr.push(1)
       })
+      arr = null
     })
   }
 
@@ -161,7 +170,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
     for (let i = 0, n = amount; i < n; i++) {
       rawArray.push(i)
     }
-    const arr = reactive(rawArray)
+    let arr = reactive(rawArray)
     let sum = 0
     effect(() => {
       arr.forEach(x => (sum += x))
@@ -172,6 +181,7 @@ for (let amount = 1e1; amount < 1e4; amount *= 10) {
       await benchmark(() => {
         arr.push(1)
       })
+      arr = null
     })
   }
 }
