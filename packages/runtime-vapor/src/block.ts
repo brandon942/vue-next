@@ -6,7 +6,13 @@ import {
   mountComponent,
   unmountComponent,
 } from './component'
-import { isClaimedAnchor, isHydrating, isRangeEnd } from './dom/hydration'
+import {
+  isClaimedAnchor,
+  isComment,
+  isComponentClose,
+  isHydrating,
+  isRangeEnd,
+} from './dom/hydration'
 import {
   MoveType,
   type SchedulerJob,
@@ -389,6 +395,10 @@ export function move(
         parentComponent,
         parentSuspense,
       )
+    } else if (block.asyncDepRegistered && moveType !== MoveType.ENTER) {
+      // leaving or reordering a pending async component moves its placeholder
+      // only; re-entering through `mountComponent` would resume its inputs
+      insert(block.pendingBlock || block.block, parent, anchor)
     } else if (!isTransitionEnabled || block.asyncDepRegistered) {
       // an unmounted component is either held slot content, which its outlet
       // places, or a pending async one, which moves its placeholder
@@ -661,11 +671,14 @@ export function findBlockBoundary(block: Block): {
   if (
     nextNode &&
     isRangeEnd(nextNode) &&
-    // a component's `}` is no fragment's end: inert after hydration, or the
-    // anchor of the fragment rendering the component
-    (nextNode as Comment).data !== '}' &&
+    // a component's close is no fragment's end: inert after hydration, or
+    // the anchor of the fragment rendering the component
+    !isComponentClose(nextNode) &&
     isFragmentBlock(boundaryBlock) &&
     !isRangeEnd(lastChild) &&
+    // a teleport closes with its own marker: a close after it is the one of
+    // the range around the teleport, e.g. a slot
+    !isComment(lastChild, 'teleport end') &&
     !(lastChild.nodeType === 3 && !(lastChild as Text).data)
   ) {
     nextNode = nextNode.nextSibling

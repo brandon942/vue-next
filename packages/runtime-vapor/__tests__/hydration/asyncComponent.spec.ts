@@ -59,7 +59,7 @@ describe('Vapor Mode hydration', () => {
       serverResolve(SSRComp)
       const html = await htmlPromise
       expect(html).toMatchInlineSnapshot(
-        `"<!--{-->hello<button>hello!</button>world<!--}-->"`,
+        `"<!--[$-->hello<button>hello!</button>world<!--]-->"`,
       )
 
       // hydration
@@ -104,12 +104,11 @@ describe('Vapor Mode hydration', () => {
         hostCode: string,
         appCode: string,
         makeAsyncComp: (Comp: any) => any,
+        inner = innerCode,
       ) {
-        const data = ref({ msg: 'hello', show: true })
+        const data = ref({ msg: 'hello', show: true, list: ['a', 'b'] })
         const SSRAsync = defineAsyncComponent(() =>
-          Promise.resolve(
-            compileVaporComponent(innerCode, data, undefined, true),
-          ),
+          Promise.resolve(compileVaporComponent(inner, data, undefined, true)),
         )
         const SSRHost = compileVaporComponent(
           hostCode,
@@ -123,7 +122,7 @@ describe('Vapor Mode hydration', () => {
           ),
         )
         const AsyncComp = await makeAsyncComp(
-          compileVaporComponent(innerCode, data),
+          compileVaporComponent(inner, data),
         )
         const Host = compileVaporComponent(hostCode, data, { AsyncComp })
         const { container } = await mountWithHydration(html, appCode, data, {
@@ -175,12 +174,16 @@ describe('Vapor Mode hydration', () => {
       })
 
       test('toggles under a v-if that is the sole root', async () => {
-        const { data, container, html } = await render(
+        const { data, container } = await render(
           `<components.AsyncComp v-if="data.show" />`,
           `<components.Host />`,
           Comp => defineVaporAsyncComponent(() => Promise.resolve(Comp)),
         )
-        expect(container.innerHTML).toBe(html)
+        // the deferred wrapper takes the range it shared whole: the v-if
+        // anchor goes after its close, not on it
+        expect(container.innerHTML).toBe(
+          '<!--[$--><span>one</span><b>hello</b><!--]--><!--if-->',
+        )
         const span = container.querySelector('span')
         await new Promise(r => setTimeout(r))
         await nextTick()
@@ -198,10 +201,56 @@ describe('Vapor Mode hydration', () => {
         expect(container.querySelector('span')!.textContent).toBe('one')
         expect(container.querySelector('b')!.textContent).toBe('hello')
       })
+
+      test('toggles under a v-if that is the sole root, with a v-for root', async () => {
+        const { data, container } = await render(
+          `<components.AsyncComp v-if="data.show" />`,
+          `<components.Host />`,
+          Comp => defineVaporAsyncComponent(() => Promise.resolve(Comp)),
+          `<p v-for="item in data.list" :key="item">{{ item }}</p>`,
+        )
+        await new Promise(r => setTimeout(r))
+        await nextTick()
+        expect(`Hydration node mismatch`).not.toHaveBeenWarned()
+        expect(`Hydration children mismatch`).not.toHaveBeenWarned()
+
+        data.value.show = false
+        await nextTick()
+        expect(container.querySelector('p')).toBeNull()
+
+        // the v-if anchor must not be removed with the content
+        data.value.show = true
+        await nextTick()
+        expect(
+          Array.from(container.querySelectorAll('p'), p => p.textContent),
+        ).toEqual(['a', 'b'])
+      })
+
+      test('reactivates an async v-for root under KeepAlive', async () => {
+        const { data, container } = await render(
+          `<KeepAlive><components.AsyncComp v-if="data.show" /></KeepAlive>`,
+          `<components.Host />`,
+          Comp => defineVaporAsyncComponent(() => Promise.resolve(Comp)),
+          `<p v-for="item in data.list" :key="item">{{ item }}</p>`,
+        )
+        const [a, b] = container.querySelectorAll('p')
+        await new Promise(r => setTimeout(r))
+
+        data.value.show = false
+        await nextTick()
+        expect(container.querySelector('p')).toBeNull()
+
+        data.value.show = true
+        await nextTick()
+        const items = container.querySelectorAll('p')
+        expect(items).toHaveLength(2)
+        expect(items[0]).toBe(a)
+        expect(items[1]).toBe(b)
+      })
     })
 
-    // a single-root parent: its range and the inner component's open back to
-    // back, and the deferred render takes the inner one whole
+    // a single-root parent shares the range of the inner component: the
+    // deferred render takes it whole
     describe('as the lone root of its parent, with multiple roots', () => {
       const innerCode = `
         <span>one</span>
@@ -257,6 +306,7 @@ describe('Vapor Mode hydration', () => {
         // the click hydrates the component in place
         triggerEvent('click', button)
         await new Promise(r => setTimeout(r))
+        // the close of the range is the anchor
         expect(container.innerHTML).toBe(html)
         expect(container.querySelector('button')).toBe(button)
         expect(`Hydration node mismatch`).not.toHaveBeenWarned()
@@ -526,9 +576,7 @@ describe('Vapor Mode hydration', () => {
       )
       serverResolve(SSRComp)
       const html = await htmlPromise
-      expect(html).toMatchInlineSnapshot(
-        `"<!--{--><h1>Async component</h1><!--}-->"`,
-      )
+      expect(html).toMatchInlineSnapshot(`"<h1>Async component</h1>"`)
 
       // hydration
       let clientResolve: any
@@ -559,13 +607,13 @@ describe('Vapor Mode hydration', () => {
       // mismatch handling path.
       expect(`Hydration text mismatch`).toHaveBeenWarned()
       expect(container.innerHTML).toMatchInlineSnapshot(
-        `"<!--{--><h1>Updated async component</h1><!--async component--><!--}-->"`,
+        `"<h1>Updated async component</h1><!--async component-->"`,
       )
 
       data.value.toggle = true
       await nextTick()
       expect(container.innerHTML).toMatchInlineSnapshot(
-        `"<!--{--><h1>Async component</h1><!--async component--><!--}-->"`,
+        `"<h1>Async component</h1><!--async component-->"`,
       )
     })
 
@@ -630,7 +678,7 @@ describe('Vapor Mode hydration', () => {
       serverResolve(SSRComp)
       const html = await htmlPromise
       expect(html).toMatchInlineSnapshot(
-        `"<!--{--><!--{--><h1>Async component</h1><h2>fragment root</h2><!--}--><!--}-->"`,
+        `"<!--[$--><h1>Async component</h1><h2>fragment root</h2><!--]-->"`,
       )
 
       // hydration
@@ -662,7 +710,7 @@ describe('Vapor Mode hydration', () => {
       // mismatch handling path.
       expect(`Hydration text mismatch`).toHaveBeenWarned()
       expect(container.innerHTML).toMatchInlineSnapshot(
-        `"<!--{--><!--{--><h1>Updated async component</h1><h2>fragment root</h2><!--}--><!--}-->"`,
+        `"<!--[$--><h1>Updated async component</h1><h2>fragment root</h2><!--]-->"`,
       )
     })
 
@@ -693,7 +741,7 @@ describe('Vapor Mode hydration', () => {
       serverResolve(SSRComp)
       const html = await htmlPromise
       expect(html).toMatchInlineSnapshot(
-        `"<!--{--><div class="foo">Async component</div><!--}-->"`,
+        `"<div class="foo">Async component</div>"`,
       )
 
       let clientResolve: any
@@ -720,7 +768,7 @@ describe('Vapor Mode hydration', () => {
 
       expect(`Hydration class mismatch`).toHaveBeenWarned()
       expect(container.innerHTML).toMatchInlineSnapshot(
-        `"<!--{--><div class="foo">Async component</div><!--async component--><!--}-->"`,
+        `"<div class="foo">Async component</div><!--async component-->"`,
       )
     })
 
@@ -751,11 +799,9 @@ describe('Vapor Mode hydration', () => {
       serverResolve(SSRComp)
       const html = await htmlPromise
       expect(formatHtml(html)).toMatchInlineSnapshot(`
-        "
-        <!--{--><div>
+        "<div>
         <!--[--><span>foo</span><!--]-->
-        </div><!--}-->
-        "
+        </div>"
       `)
 
       let clientResolve: any
@@ -782,11 +828,9 @@ describe('Vapor Mode hydration', () => {
 
       expect(`Hydration text mismatch`).toHaveBeenWarned()
       expect(formatHtml(container.innerHTML)).toMatchInlineSnapshot(`
-        "
-        <!--{--><div>
+        "<div>
         <!--[--><span>bar</span><!--]-->
-        </div><!--async component--><!--}-->
-        "
+        </div><!--async component-->"
       `)
     })
 
@@ -818,11 +862,9 @@ describe('Vapor Mode hydration', () => {
       serverResolve(SSRComp)
       const html = await htmlPromise
       expect(formatHtml(html)).toMatchInlineSnapshot(`
-        "
-        <!--{--><div>
+        "<div>
         <!--[--><!--]-->
-        </div><!--}-->
-        "
+        </div>"
       `)
 
       let clientResolve: any
@@ -850,11 +892,9 @@ describe('Vapor Mode hydration', () => {
       expect(`Hydration node mismatch`).toHaveBeenWarned()
       expect(`Hydration text mismatch`).not.toHaveBeenWarned()
       expect(formatHtml(container.innerHTML)).toMatchInlineSnapshot(`
-        "
-        <!--{--><div>
+        "<div>
         <!--[--><span>bar</span><!--if--><!--]-->
-        </div><!--async component--><!--}-->
-        "
+        </div><!--async component-->"
       `)
     })
 
@@ -887,11 +927,9 @@ describe('Vapor Mode hydration', () => {
       serverResolve(SSRComp)
       const html = await htmlPromise
       expect(formatHtml(html)).toMatchInlineSnapshot(`
-        "
-        <!--{--><div>
+        "<div>
         <!--[--><!----><i>tail</i><!--]-->
-        </div><!--}-->
-        "
+        </div>"
       `)
 
       let clientResolve: any
@@ -919,11 +957,9 @@ describe('Vapor Mode hydration', () => {
       expect(`Hydration node mismatch`).toHaveBeenWarned()
       expect(`Hydration text mismatch`).not.toHaveBeenWarned()
       expect(formatHtml(container.innerHTML)).toMatchInlineSnapshot(`
-        "
-        <!--{--><div>
+        "<div>
         <!--[--><span>bar</span><!--if--><i>tail</i><!--]-->
-        </div><!--async component--><!--}-->
-        "
+        </div><!--async component-->"
       `)
     })
 
@@ -980,13 +1016,11 @@ describe('Vapor Mode hydration', () => {
       expect(`Hydration node mismatch`).toHaveBeenWarned()
       expect(`Hydration text mismatch`).not.toHaveBeenWarned()
       expect(formatHtml(container.innerHTML)).toMatchInlineSnapshot(`
-        "
-        <!--{--><div>
+        "<div>
         <!--[-->
         <!--[--><span>foo</span><span>bar</span><!--]-->
         <i>tail</i><!--]-->
-        </div><!--async component--><!--}-->
-        "
+        </div><!--async component-->"
       `)
     })
 
@@ -1046,7 +1080,7 @@ describe('Vapor Mode hydration', () => {
       expect(container.querySelectorAll('#docsearch')).toHaveLength(1)
       expect(formatHtml(container.innerHTML)).toMatchInlineSnapshot(`
         "
-        <!--{--><div id="docsearch"><button type="button">loaded</button></div><!----><!--if--><!--}-->
+        <!--[$--><div id="docsearch"><button type="button">loaded</button></div><!----><!--if--><!--]-->
         "
       `)
     })
@@ -1171,7 +1205,7 @@ describe('Vapor Mode hydration', () => {
         runtimeDom.createSSRApp(SSRApp),
       )
       expect(html).toMatchInlineSnapshot(
-        `"<!--{--><button>inner</button><div><button>inner</button></div><!--}-->"`,
+        `"<!--[$--><button>inner</button><div><button>inner</button></div><!--]-->"`,
       )
 
       // hydration
@@ -1247,7 +1281,7 @@ describe('Vapor Mode hydration', () => {
         runtimeDom.createSSRApp(SSRApp),
       )
       expect(html).toMatchInlineSnapshot(
-        `"<!--{--><div><button>hello</button></div><span>after</span><!--}-->"`,
+        `"<!--[$--><div><button>hello</button></div><span>after</span><!--]-->"`,
       )
 
       const strategy = vi.fn((hydrate: () => void) => hydrate())
@@ -1268,7 +1302,7 @@ describe('Vapor Mode hydration', () => {
       // the wrapper's runtime anchor lands after the hydrated content and the
       // enclosing pass resumes at the trailing sibling
       expect(container.innerHTML).toBe(
-        `<!--{--><div><button>hello</button><!--async component--></div><span>after</span><!--}-->`,
+        `<!--[$--><div><button>hello</button><!--async component--></div><span>after</span><!--]-->`,
       )
       triggerEvent('click', container.querySelector('button')!)
       expect(data.value.spy).toHaveBeenCalledTimes(1)
@@ -1380,7 +1414,7 @@ describe('Vapor Mode hydration', () => {
       expect(refs.b).toBeTruthy()
       expect(refs.b).toBe(inner(1).exposeProxy)
       expect(container.innerHTML).toBe(
-        '<!--{--><span>inner</span><!--async component--><span>inner</span><!--async component--><!--}-->',
+        '<!--[$--><span>inner</span><!--async component--><span>inner</span><!--async component--><!--]-->',
       )
     })
 
@@ -1433,7 +1467,7 @@ describe('Vapor Mode hydration', () => {
       triggerEvent('click', container.querySelector('button')!)
       expect(data.value.spy).toHaveBeenCalledTimes(1)
       expect(container.innerHTML).toBe(
-        '<!--{--><div><button>inner</button><!--async component--></div><!--async component--><span>after</span><!--}-->',
+        '<!--[$--><div><button>inner</button><!--async component--></div><!--async component--><span>after</span><!--]-->',
       )
     })
 
@@ -1586,6 +1620,120 @@ describe('Vapor Mode hydration', () => {
       expect(container.textContent).toBe('falsestatic')
     })
 
+    // createVaporSSRApp hydrates these after its root pass. The server renders
+    // in another process, so no VDOM SSR app exists on the client.
+    describe('VDOM async component resolved after vapor app hydration (interop)', () => {
+      afterEach(() => {
+        runtimeDom.setIsHydratingEnabled(true)
+      })
+
+      async function hydrateLate(
+        compCode: string,
+        appCode: string,
+        data: runtimeDom.Ref<any>,
+        [serverComponents, clientComponents] = [{}, {}],
+      ) {
+        const SSRComp = compile(compCode, data, serverComponents, {
+          vapor: false,
+          ssr: true,
+        })
+        const SSRAsyncComp = defineAsyncComponent(() =>
+          Promise.resolve(SSRComp),
+        )
+        const html = await VueServerRenderer.renderToString(
+          runtimeDom.createSSRApp(
+            compileVaporComponent(
+              appCode,
+              data,
+              { AsyncComp: SSRAsyncComp },
+              true,
+            ),
+          ),
+        )
+        const container = document.createElement('div')
+        container.innerHTML = html
+        document.body.appendChild(container)
+        let resolve: (comp: any) => void
+        const AsyncComp = defineAsyncComponent(
+          () => new Promise(r => (resolve = r)),
+        )
+        const app = createVaporSSRApp(
+          compileVaporComponent(appCode, data, { AsyncComp }),
+        )
+        app.use(runtimeVapor.vaporInteropPlugin)
+        runtimeDom.setIsHydratingEnabled(false)
+        app.mount(container)
+        const load = async () => {
+          resolve(compile(compCode, data, clientComponents, { vapor: false }))
+          await new Promise(r => setTimeout(r))
+        }
+        return { container, load }
+      }
+
+      test.each([false, true])(
+        'hydrate vapor slot content, in Suspense: %s',
+        async inSuspense => {
+          const data = ref({ expanded: false })
+          const compCode = `<script setup>defineProps(['expanded'])</script><template><button :aria-expanded="String(expanded)"><slot /></button></template>`
+          const content = `<components.AsyncComp :expanded="data.expanded">Trigger</components.AsyncComp>`
+          const { container, load } = await hydrateLate(
+            compCode,
+            inSuspense ? `<Suspense>${content}</Suspense>` : content,
+            data,
+          )
+          const button = container.querySelector('button')!
+          await load()
+          expect(container.querySelector('button')).toBe(button)
+          expect(button.outerHTML).toBe(
+            `<button aria-expanded="false"><!--[-->Trigger<!--]--></button>`,
+          )
+
+          data.value.expanded = true
+          await nextTick()
+          expect(button.getAttribute('aria-expanded')).toBe('true')
+        },
+      )
+
+      test('hydrate vapor child component', async () => {
+        const data = ref({ n: 1 })
+        const childCode = `<i>{{ data.n }}</i>`
+        const { container, load } = await hydrateLate(
+          `<script setup>const components = _components</script><template><b><components.Child /></b></template>`,
+          `<components.AsyncComp />`,
+          data,
+          [
+            { Child: compileVaporComponent(childCode, data, undefined, true) },
+            { Child: compileVaporComponent(childCode, data) },
+          ],
+        )
+        const i = container.querySelector('i')!
+        await load()
+        expect(container.querySelector('i')).toBe(i)
+
+        data.value.n = 2
+        await nextTick()
+        expect(i.textContent).toBe('2')
+      })
+
+      test('hydrate the fallback of a vapor slot outlet', async () => {
+        const data = ref({ show: false })
+        const { container, load } = await hydrateLate(
+          `<template><div><slot><p>fallback</p></slot></div></template>`,
+          `<components.AsyncComp><b v-if="data.show">b</b></components.AsyncComp>`,
+          data,
+        )
+        const p = container.querySelector('p')!
+        await load()
+        expect(container.querySelector('p')).toBe(p)
+
+        data.value.show = true
+        await nextTick()
+        expect(container.querySelector('div')!.innerHTML).toBe(
+          `<!--[!--><b>b</b><!--if--><!--]-->`,
+        )
+      })
+    })
+
     // KeepAlive parks a hidden branch in its storage container: the
     // server-rendered DOM is disconnected but kept for reactivation
     describe('under KeepAlive', () => {
@@ -1702,9 +1850,7 @@ describe('Vapor Mode hydration', () => {
         await nextTick()
         const fresh = container.querySelector('button')!
         expect(fresh).not.toBe(button)
-        expect(container.innerHTML).toBe(
-          '<!--{--><button>hello!</button><!--if--><!--}-->',
-        )
+        expect(container.innerHTML).toBe('<button>hello!</button><!--if-->')
         triggerEvent('click', fresh)
         expect(data.value.spy).toHaveBeenCalledTimes(1)
       })
@@ -1726,12 +1872,147 @@ describe('Vapor Mode hydration', () => {
         await nextTick()
         const fresh = container.querySelector('button')!
         expect(fresh).not.toBe(button)
-        expect(container.innerHTML).toBe(
-          '<!--{--><button>hello!</button><!--if--><!--}-->',
-        )
+        expect(container.innerHTML).toBe('<button>hello!</button><!--if-->')
         triggerEvent('click', fresh)
         expect(data.value.spy).toHaveBeenCalledTimes(2)
       })
     })
+  })
+
+  // deferred, the wrapper takes the range it shared with the component
+  // around it whole: a keyed move takes its markers along
+  describe('deferred as the single root of a keyed component', () => {
+    const host = `<components.AsyncPage />`
+    const list = `<section>
+      <components.Host v-for="i in data" :key="i" />
+    </section>`
+    const vaporPage = (data: any, ssr: boolean) =>
+      compileVaporComponent(`<i>one</i><b>two</b>`, data, {}, ssr)
+
+    async function setup(
+      makePage: (data: any, ssr: boolean) => any,
+      hydrate?: HydrationStrategy,
+    ) {
+      const data = ref([1, 2])
+      const html = await VueServerRenderer.renderToString(
+        runtimeDom.createSSRApp(
+          compileVaporComponent(
+            list,
+            data,
+            {
+              Host: compileVaporComponent(
+                host,
+                data,
+                { AsyncPage: makePage(data, true) },
+                true,
+              ),
+            },
+            true,
+          ),
+        ),
+      )
+      let resolve!: () => void
+      const AsyncPage = defineVaporAsyncComponent({
+        loader: () =>
+          new Promise<any>(r => {
+            resolve = () => r(makePage(data, false))
+          }),
+        hydrate,
+      })
+      const container = document.createElement('div')
+      document.body.appendChild(container)
+      container.innerHTML = html
+      const nodes = [...container.querySelectorAll('i, b')]
+      const app = createVaporSSRApp(
+        compileVaporComponent(list, data, {
+          Host: compileVaporComponent(host, data, { AsyncPage }),
+        }),
+      )
+      app.use(runtimeVapor.vaporInteropPlugin)
+      app.mount(container)
+
+      data.value.reverse()
+      await nextTick()
+      resolve()
+      await new Promise(r => setTimeout(r))
+      return { container, nodes }
+    }
+
+    test('adopts its roots where they moved, through a vdom component', async () => {
+      const { container, nodes } = await setup((data, ssr) =>
+        compileVaporComponent(
+          `<components.Wrapper />`,
+          data,
+          {
+            Wrapper: compile(
+              `<script setup>const components = _components</script>
+              <template><components.Inner /></template>`,
+              data,
+              { Inner: vaporPage(data, ssr) },
+              { vapor: false, ssr },
+            ),
+          },
+          ssr,
+        ),
+      )
+      expect([...container.querySelectorAll('i, b')]).toEqual([
+        nodes[2],
+        nodes[3],
+        nodes[0],
+        nodes[1],
+      ])
+    })
+
+    test('a hydration strategy walks its own roots', async () => {
+      const roots: string[][] = []
+      await setup(vaporPage, (_, forEach) => {
+        const tags: string[] = []
+        forEach(el => tags.push(el.tagName))
+        roots.push(tags)
+      })
+      expect(roots).toEqual([
+        ['I', 'B'],
+        ['I', 'B'],
+      ])
+    })
+  })
+
+  // a disabled Teleport renders in place, between markers of its own
+  test('hydrates on interaction with a disabled Teleport as its root', async () => {
+    const data = ref({ click: vi.fn() })
+    const makePage = (ssr: boolean) =>
+      compileVaporComponent(
+        `<components.Portal />`,
+        data,
+        {
+          Portal: compileVaporComponent(
+            `<Teleport disabled to="body">
+              <button @click="data.click">open</button>
+            </Teleport>`,
+            data,
+            {},
+            ssr,
+          ),
+        },
+        ssr,
+      )
+    const app = `<components.AsyncPage />`
+    const html = await VueServerRenderer.renderToString(
+      runtimeDom.createSSRApp(
+        compileVaporComponent(app, data, { AsyncPage: makePage(true) }, true),
+      ),
+    )
+    const { container } = await mountWithHydration(html, app, data, {
+      AsyncPage: defineVaporAsyncComponent({
+        loader: () => Promise.resolve(makePage(false)),
+        hydrate: hydrateOnInteraction('click'),
+      }),
+    })
+    const button = container.querySelector('button')!
+    await new Promise(r => setTimeout(r))
+    triggerEvent('click', button)
+    await nextTick()
+    triggerEvent('click', button)
+    expect(data.value.click).toHaveBeenCalled()
   })
 })

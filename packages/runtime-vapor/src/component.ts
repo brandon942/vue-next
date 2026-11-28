@@ -2,7 +2,6 @@ import {
   type AppConfig,
   type AsyncComponentInternalOptions,
   type ComponentCustomElementInterface,
-  type ComponentInternalInstance,
   type ComponentInternalOptions,
   type ComponentObjectPropsOptions,
   type ComponentPropsOptions,
@@ -46,8 +45,8 @@ import {
   resolveComponent,
   restoreCurrentInstance,
   setCurrentInstance,
-  setCurrentRenderingInstance,
   startMeasure,
+  svgNS,
   unregisterHMR,
   warn,
   warnExtraneousAttributes,
@@ -139,6 +138,7 @@ import {
   advanceHydrationNode,
   claimAnchor,
   cleanupHydrationTail,
+  collectHydratingRoots,
   currentHydrationNode,
   enterComponentRange,
   enterHydrationCursor,
@@ -152,10 +152,13 @@ import {
   isHydrating,
   isRangeEnd,
   isRecreatedNode,
+  isSingleRootHere,
   locateEndAnchor,
   locateHydrationNode,
+  locateSharedRange,
   nextLogicalSibling,
   queueAfterHydration,
+  releaseSharedRange,
   runWithoutHydration,
   setCurrentHydrationNode,
   trimHydrationBoundary,
@@ -355,6 +358,7 @@ export function resolveFallthroughOwner(
   if (
     isVaporComponent(instance) &&
     (isSingleRoot === true ||
+      isSingleRoot === VaporSingleRoot.WITH_COMMENTS ||
       (isTransitionEnabled && isTransitionChildRoot(insertionParent)) ||
       // the single root of the KeepAlive's own body (a dynamic reference
       // compiles it as SLOT, a literal one as `true`), not content an outlet
@@ -406,15 +410,19 @@ export function createComponent(
 
   const _insertionParent = insertionParent
   const _insertionAnchor = insertionAnchor
-  let hydration: ComponentHydration | null = null
+  let hydration: ComponentRange | null = null
   let pendingAsyncHydration = false
   if (isHydrating) {
+    // a vdom component, or a runtime wrapper of a user component: a range
+    // at the cursor is the component's inside, for that one to claim
+    const wraps = wrapsComponent(component)
+    const vdom = isInteropEnabled && useVdomInterop(component, appContext)
     hydration = enterComponentHydration(
-      // a vdom component, or a runtime wrapper of a user component: a range
-      // at the cursor is the component's inside, for that one to claim
-      !(isInteropEnabled && useVdomInterop(component, appContext)) &&
-        !wrapsComponent(component),
+      !wraps && !vdom,
+      isSingleRoot === true,
+      wraps,
     )
+    if (vdom && hydration.shared) releaseSharedRange()
   } else {
     resetInsertionState()
   }
@@ -567,6 +575,8 @@ export function createComponent(
       inputScope = new EffectScope(true)
     }
 
+    if (currentInstance) ensureSetupBoundary(currentInstance)
+
     // The VDOM bridge delivers inputs through the same cache-owned scope.
     if (isInteropEnabled && useVdomInterop(component, appContext)) {
       const frag = appContext.vdom!.mount(
@@ -605,6 +615,7 @@ export function createComponent(
       appContext,
       ce,
     )
+    if (hydration) hydration.instance = instance
     if (key !== undefined) instance.$key = key
     if (inputScope) {
       instance.inputScope = inputScope
@@ -664,6 +675,9 @@ export function createComponent(
         isAsyncWrapper(instance) &&
         component.__asyncHydrate
       ) {
+        // the range the wrapper shares goes back to the component holding
+        // it, as its unit: the deferred render claims it like any other
+        if (hydration!.shared) releaseSharedRange()
         const setup = () => setupComponent(instance, component)
         component.__asyncHydrate(
           currentHydrationNode as Element,
@@ -690,6 +704,12 @@ export function createComponent(
           // range for pending move/removal before hydration advances past it.
           const pendingBlock: Node[] = []
           let node: Node = hydration!.cursor.start!
+          // a shared range is this component's while it is pending: whole,
+          // to be claimed when its render goes back in
+          if (hydration!.shared) {
+            releaseSharedRange()
+            node = currentHydrationNode!
+          }
           const hydrationNext = nextLogicalSibling(node)
           do {
             pendingBlock.push(node)
@@ -731,37 +751,45 @@ export function createComponent(
   }
 }
 
-interface ComponentHydration extends ComponentRange {
-  cursor: HydrationCursor
-}
-
 /**
- * Open a component's SSR range: claim the `{` under the cursor, if `claims`,
- * and its close. A vapor component's server render begins with a node of
- * its own or with a range of its own, so a range at the cursor is the
- * component's, and any other node starts the one unit of a render without
- * a range. Shared by creation and by the deferred render of an async setup,
- * which re-enters the range once setup has settled.
+ * Open a component's SSR range. The server renders several roots in a range,
+ * `<!--[$-->`, and a sole root as it is, so the single root of a component
+ * (`single`: the only node its template renders) renders where that
+ * component does: in the range it claimed, or as the same unit. Any other
+ * component, if it `claims`, takes a range under the cursor with its close,
+ * or else the node there as the one unit of its render.
  */
-function enterComponentHydration(claims: boolean): ComponentHydration {
+function enterComponentHydration(
+  claims: boolean,
+  single: boolean,
+  wraps: boolean,
+): ComponentRange {
   const cursor = enterHydrationCursor()
   const start = cursor.start
   let close: Node | null = null
   let unit: Node | null = null
-  if (claims && start) {
-    if (isComment(start, '{')) {
+  single = isSingleRootHere(single)
+  const shared = single && !!locateSharedRange()
+  // its roots are read from the open of the range: the first one can replace
+  // the node after it
+  if (shared) cursor.start = start!.previousSibling
+  if (claims && !shared && start) {
+    if (isComment(start, '[$')) {
       setCurrentHydrationNode(start.nextSibling)
       if ((close = locateEndAnchor(start))) claimAnchor(close)
     } else if (!isClaimedAnchor(start) && !isRangeEnd(start)) {
       unit = start
     }
   }
-  const hydration: ComponentHydration = {
+  const hydration: ComponentRange = {
     cursor,
     close,
     unit,
+    single: wraps ? single : undefined,
     depth: 0,
     prev: null,
+    shared,
+    instance: null,
   }
   enterComponentRange(hydration)
   return hydration
@@ -784,7 +812,7 @@ function wrapsComponent(component: VaporComponent): boolean {
  * range is trimmed first and the cursor moves past the close marker.
  */
 function exitComponentHydration(
-  hydration: ComponentHydration,
+  hydration: ComponentRange,
   finalizeBoundary: boolean,
 ): void {
   exitComponentRange(hydration)
@@ -802,8 +830,6 @@ export function setupComponent(
 ): void {
   const prevInstance = setCurrentInstance(instance)
   const prevSub = setActiveSub()
-  // a parent's dev render must not leak into this setup as its instance
-  const prevRendering = __DEV__ ? setCurrentRenderingInstance(null) : null
 
   const setupFn = isFunction(component) ? component : component.setup
   // an inline-compiled setup renders the block itself: a root mismatch inside
@@ -828,12 +854,9 @@ export function setupComponent(
 
   const isAsyncSetup = isPromise(setupResult)
 
-  if (
-    (isAsyncSetup || instance.sp) &&
-    !(isAsyncComponentEnabled && isAsyncWrapper(instance))
-  ) {
+  if (isAsyncSetup || instance.sp) {
     // async setup / serverPrefetch, mark as async boundary for useId()
-    markAsyncBoundary(instance)
+    markSetupBoundary(instance)
   }
 
   if (isAsyncSetup) {
@@ -860,9 +883,28 @@ export function setupComponent(
     handleSetupResult(setupResult, component, instance)
   }
 
-  if (__DEV__) setCurrentRenderingInstance(prevRendering)
   setActiveSub(prevSub)
   restoreCurrentInstance(prevInstance)
+}
+
+function markSetupBoundary(instance: VaporComponentInstance): void {
+  if (
+    !instance.setupBoundaryMarked &&
+    !(isAsyncComponentEnabled && isAsyncWrapper(instance))
+  ) {
+    markAsyncBoundary(instance)
+    instance.setupBoundaryMarked = true
+  }
+}
+
+/**
+ * On the server, a component with `onServerPrefetch` is the `useId` boundary
+ * of its children after its setup. An inline template creates the children
+ * inside setup, so the boundary is marked before the first of them, vapor or
+ * vdom, takes the `useId` state of its parent.
+ */
+export function ensureSetupBoundary(parent: GenericComponentInstance): void {
+  if (parent.sp && isVaporComponent(parent)) markSetupBoundary(parent)
 }
 
 export let isApplyingFallthroughProps = false
@@ -919,7 +961,7 @@ export function applyFallthroughProps(
 ): void {
   isApplyingFallthroughProps = true
   try {
-    patchDynamicProps(el, attrs)
+    patchDynamicProps(el, attrs, el.namespaceURI === svgNS)
   } finally {
     isApplyingFallthroughProps = false
   }
@@ -1002,30 +1044,23 @@ export function runDevRender(instance: VaporComponentInstance): void {
  * dev only
  */
 function devRender(instance: VaporComponentInstance): void {
-  const prev = setCurrentRenderingInstance(
-    instance as unknown as ComponentInternalInstance,
-  )
-  try {
-    instance.block =
-      (instance.type.render
-        ? callRender(instance.type.render, instance, instance.setupState!)
-        : callWithErrorHandlingOnce(
-            isFunction(instance.type) ? instance.type : instance.type.setup!,
-            instance,
-            ErrorCodes.SETUP_FUNCTION,
-            [
-              instance.props,
-              {
-                slots: instance.slots,
-                attrs: instance.attrs,
-                emit: instance.emit,
-                expose: instance.expose,
-              },
-            ],
-          )) || []
-  } finally {
-    setCurrentRenderingInstance(prev)
-  }
+  instance.block =
+    (instance.type.render
+      ? callRender(instance.type.render, instance, instance.setupState!)
+      : callWithErrorHandlingOnce(
+          isFunction(instance.type) ? instance.type : instance.type.setup!,
+          instance,
+          ErrorCodes.SETUP_FUNCTION,
+          [
+            instance.props,
+            {
+              slots: instance.slots,
+              attrs: instance.attrs,
+              emit: instance.emit,
+              expose: instance.expose,
+            },
+          ],
+        )) || []
 }
 
 export const emptyContext: GenericAppContext = {
@@ -1114,6 +1149,8 @@ export class VaporComponentInstance<
   provides: Record<string, any>
   // for useId
   ids: [string, number, number]
+  // async setup or serverPrefetch made this the useId boundary of its children
+  setupBoundaryMarked?: boolean
   // for suspense
   suspense: SuspenseBoundary | null
   suspenseId: number
@@ -1303,12 +1340,37 @@ export class VaporComponentInstance<
     const vnode = isInteropEnabled && this.interopVNode
     return Object.keys(vnode ? vnode.props || EMPTY_OBJ : this.rawValues)
   }
+
+  // Read by useInstanceInfo. `block` is not set while the block fn runs.
+  rootEls(roots: Element[]): void {
+    if (this.block) collectRootElements(this.block, roots)
+    else if (isHydrating) collectHydratingRoots(this, roots)
+  }
+
+  hydrating(): boolean {
+    return isHydrating && !this.isMounted
+  }
 }
 
 export function isVaporComponent(
   value: unknown,
 ): value is VaporComponentInstance {
   return value instanceof VaporComponentInstance
+}
+
+function collectRootElements(block: Block, roots: Element[]): void {
+  if (block instanceof Element) {
+    roots.push(block)
+  } else if (isVaporComponent(block)) {
+    collectRootElements(block.block, roots)
+  } else if (isArray(block)) {
+    for (let i = 0; i < block.length; i++) collectRootElements(block[i], roots)
+  } else if (
+    isFragment(block) &&
+    !(isTeleportEnabled && isTeleportFragment(block))
+  ) {
+    collectRootElements(block.nodes, roots)
+  }
 }
 
 /**
@@ -1438,7 +1500,8 @@ export function createPlainElement(
   }
 
   // mark single root
-  ;(el as any).$root = isSingleRoot === true
+  ;(el as any).$root =
+    isSingleRoot === true || isSingleRoot === VaporSingleRoot.WITH_COMMENTS
   if ((isKeepAliveEnabled || isTransitionEnabled) && rawProps) {
     const key = resolveSource(rawProps.key)
     if (key !== undefined) (el as any).$key = key
@@ -1596,6 +1659,7 @@ export function mountComponent(
         // resolves. Restore only its active state; KeepAlive activation requires
         // a mounted block.
         instance.isDeactivated = false
+        if (instance.inputScope) instance.inputScope.resume()
       }
       return
     }
@@ -1645,7 +1709,8 @@ export function mountComponent(
           hydrateNode(
             getBlockFirstNode(pendingBlock)!,
             () => {
-              const hydration = enterComponentHydration(true)
+              const hydration = enterComponentHydration(true, false, false)
+              hydration.instance = instance
               try {
                 withDeferredHydrationBoundary(renderAndMount)
               } finally {
@@ -2416,7 +2481,9 @@ export function settleDeferredRootUpdates(
     effects.push(currentJob)
   }
   if (effects.length > 1) {
-    effects.sort((a, b) => a.order! - b.order!)
+    effects.sort(
+      (a, b) => a.order! - b.order! || (a.subOrder || 0) - (b.subOrder || 0),
+    )
   }
   for (let i = 0; i < effects.length; i++) {
     const job = effects[i]

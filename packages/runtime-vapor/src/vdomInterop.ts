@@ -104,6 +104,7 @@ import {
   VaporComponentInstance,
   applyFallthroughAttrs,
   createComponent,
+  ensureSetupBoundary,
   getExposed,
   getRootElement,
   isVaporComponent,
@@ -178,13 +179,16 @@ import {
 import { inOnce, withOnce } from './once'
 import { RenderEffect, renderEffect } from './renderEffect'
 import { initVdomOwner, patchVdomSlot } from './vdomSlotOwner'
-import { createTextNode, parentNode } from './dom/node'
+import {
+  createTextNode,
+  parentNode,
+  updateLastLocatedLogicalChild,
+} from './dom/node'
 import { adoptRoot, optimizePropertyLookup } from './dom/prop'
 import {
   advanceHydrationNode,
   claimAnchor,
   claimUntrackedAnchor,
-  createFragmentClaim,
   currentHydrationNode,
   hydrateBlock,
   isComment,
@@ -193,9 +197,12 @@ import {
   isHydratingSlotFallback,
   isRangeEnd,
   isRangeStart,
+  isSingleRootHere,
   locateEndAnchor,
   locateFragmentEnd,
   locateHydrationNode,
+  releaseSharedRange,
+  replaceComponentUnit,
   runWithoutHydration,
   setCurrentHydrationNode,
   hydrateNode as vaporHydrateNode,
@@ -913,12 +920,18 @@ const vaporInteropImpl = {
     parentSuspense,
   ) {
     // Check vapor's isHydrating (for createVaporSSRApp) and VDOM's
-    // isVdomHydrating (for createSSRApp). isVdomHydratingEnabled covers
-    // deferred hydration (async chunks, lazy hydration strategies), which
-    // runs after the root hydration pass has reset isVdomHydrating.
+    // isVdomHydrating (for createSSRApp). isHydratingEnabled and
+    // isVdomHydratingEnabled cover deferred hydration (async chunks, lazy
+    // hydration strategies, Suspense) in each kind of app, which runs after
+    // the root hydration pass has reset isHydrating and isVdomHydrating.
     // In CSR (createApp/createVaporApp + vaporInteropPlugin), all are false,
     // so this logic is tree-shaken.
-    if (!isHydrating && !isVdomHydrating && !isVdomHydratingEnabled) {
+    if (
+      !isHydrating &&
+      !isHydratingEnabled &&
+      !isVdomHydrating &&
+      !isVdomHydratingEnabled
+    ) {
       return node
     }
     vaporHydrateNode(node, () => {
@@ -942,16 +955,21 @@ const vaporInteropImpl = {
     parentSuspense,
     slotScopeIds,
   ) {
-    if (!isHydrating && !isVdomHydrating && !isVdomHydratingEnabled) {
+    if (
+      !isHydrating &&
+      !isHydratingEnabled &&
+      !isVdomHydrating &&
+      !isVdomHydratingEnabled
+    ) {
       return node
     }
-    // `<!--(-->`: the server rendered the fallback of the slot's own outlet in
+    // `<!--[!-->`: the server rendered the fallback of the slot's own outlet in
     // its place. Otherwise it may have rendered nothing for the slot: the
     // cursor rests on the close marker of the slot's own empty range, or of
     // the vdom fragment it ends. Either way the slot itself has nothing to
     // adopt, and an empty branch inside must not take that marker for its own
     // anchor: mount in place.
-    const isFallbackRange = isComment(node, '(')
+    const isFallbackRange = isComment(node, '[!')
     const close = isFallbackRange
       ? locateEndAnchor(node)!
       : isRangeEnd(node)
@@ -977,6 +995,11 @@ const vaporInteropImpl = {
     const container = parentNode(node)!
     let createdAnchor = false
     let resumeNode: Node | null = null
+    // content rendered bare starts on a node of its own, as a mounted slot's
+    const start = isRangeStart(node)
+      ? null
+      : claimUntrackedAnchor(createTextNode())
+    if (start) container.insertBefore(start, node)
     vaporHydrateNode(node, () => {
       if (isVdomTransitionEnabled && vnode.transition) {
         ensureTransitionHooksRegistered()
@@ -1009,17 +1032,13 @@ const vaporInteropImpl = {
       if (!fragmentAnchor && !wrapped) {
         createdAnchor = true
         resumeNode = anchor && parentNode(anchor) === container ? anchor : null
-        anchor = createTextNode()
+        anchor = claimUntrackedAnchor(createTextNode())
         container.insertBefore(anchor, resumeNode)
       }
       // VDOM SSR wraps slot output in fragment anchors. Keep that range on the
       // VaporSlot vnode so enabled Teleport removal can dispose both anchors.
-      if (wrapped) {
-        vnode.el = node
-        vnode.anchor = anchor
-      } else {
-        vnode.anchor = vnode.el = anchor
-      }
+      vnode.el = wrapped ? node : start || anchor
+      vnode.anchor = anchor
       if (__DEV__ && !vnode.anchor) {
         throw new Error(
           `Failed to locate slot anchor. this is likely a Vue internal bug.`,
@@ -1044,7 +1063,12 @@ const vaporInteropImpl = {
     parentSuspense,
     slotScopeIds,
   ) {
-    if (!isHydrating && !isVdomHydrating && !isVdomHydratingEnabled) {
+    if (
+      !isHydrating &&
+      !isHydratingEnabled &&
+      !isVdomHydrating &&
+      !isVdomHydratingEnabled
+    ) {
       return open.nextSibling
     }
     return hydrateOutletFallback(
@@ -1662,6 +1686,7 @@ function mountDynamicVNode(
   rawProps?: RawProps | null,
   once?: boolean,
 ): VaporFragment {
+  if (parentComponent) ensureSetupBoundary(parentComponent)
   const keepAliveCtx =
     isKeepAliveEnabled && parentComponent && isKeepAlive(parentComponent)
       ? (parentComponent as KeepAliveInstance).ctx
@@ -1710,25 +1735,12 @@ function mountDynamicVNode(
     once && !owner,
   )
   if (isHydrating) {
-    locateHydrationNode(
-      shouldConsumeFragmentStart(vnode) ? createFragmentClaim() : undefined,
-    )
+    if (isSingleRootHere(isSingleRoot === true)) releaseSharedRange()
+    // a range under the cursor is the content's to read
+    locateHydrationNode()
     frag.hydrate!()
   }
   return frag
-}
-
-function shouldConsumeFragmentStart(vnode: VNode): boolean {
-  if (vnode.type === Fragment) {
-    return false
-  }
-
-  // a vapor component (`h(VaporComp)`) claims its own `{` range at entry
-  if (vnode.shapeFlag & ShapeFlags.COMPONENT) {
-    return !!(vnode.type as { __vapor?: boolean }).__vapor
-  }
-
-  return true
 }
 
 /**
@@ -2652,6 +2664,7 @@ function renderVDOMSlot(
   let suspense = currentRenderContext.suspense || parentComponent.suspense
   // content mounts under the component rendering the outlet, like renderSlot
   const mountParent = currentInstance || parentComponent
+  ensureSetupBoundary(mountParent)
   // frag.slotScopeIds is the outlet's id cell (the ambient createSlot
   // establishes around this call) — the base patch context for content
   // patches.
@@ -2926,7 +2939,7 @@ function renderVDOMSlot(
       runWithoutHydration(() => place(open.parentNode!, open, undefined))
       return
     }
-    if (open && isComment(open, '(')) {
+    if (open && isComment(open, '[!')) {
       // the server rendered the local fallback: mount as on the client
       const close = (frag.anchor = claimAnchor(locateEndAnchor(open)!))
       hydrateSlotFallbackRange(
@@ -3722,6 +3735,17 @@ function hydrateVNode(
     false,
   )
   simpleSetCurrentInstance(prev)
+  // replaced: what holds `node` as a unit takes the new one, and what
+  // located it goes on from the last node standing in for it
+  const el = vnode.el as Node | null
+  if (el && el !== node && parentNode(node) !== parent) {
+    updateLastLocatedLogicalChild(
+      parent as ParentNode,
+      node,
+      nextNode ? nextNode.previousSibling : parent.lastChild,
+    )
+    replaceComponentUnit(node, el)
+  }
   // no next node: the vnode ends its parent, move on from there
   if (nextNode) setCurrentHydrationNode(nextNode)
   else advanceHydrationNode(parent)

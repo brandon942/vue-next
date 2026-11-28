@@ -1,5 +1,4 @@
 import {
-  type ComponentInternalInstance,
   type GenericAppContext,
   NULL_DYNAMIC_COMPONENT,
   type VNode,
@@ -7,7 +6,6 @@ import {
   currentInstance,
   isVNode,
   resolveDynamicComponent,
-  setCurrentRenderingInstance,
   warn,
 } from '@vue/runtime-dom'
 import {
@@ -17,6 +15,7 @@ import {
 } from '@vue/shared'
 import { type Block, isBlock } from './block'
 import {
+  type VaporComponent,
   type VaporComponentInstance,
   createComponentWithFallback,
   emptyContext,
@@ -54,9 +53,12 @@ export function createDynamicComponent(
   const isSingleRoot =
     flags & VaporDynamicComponentFlags.SINGLE_ROOT
       ? true
-      : isInteropEnabled && flags & VaporDynamicComponentFlags.SLOT_SINGLE_ROOT
-        ? VaporSingleRoot.SLOT
-        : false
+      : flags & VaporDynamicComponentFlags.SINGLE_ROOT_WITH_COMMENTS
+        ? VaporSingleRoot.WITH_COMMENTS
+        : isInteropEnabled &&
+            flags & VaporDynamicComponentFlags.SLOT_SINGLE_ROOT
+          ? VaporSingleRoot.SLOT
+          : false
   const once = !!(flags & VaporDynamicComponentFlags.ONCE)
   const slotRoot = !!(flags & VaporDynamicComponentFlags.SLOT_ROOT)
   const ns =
@@ -235,9 +237,7 @@ function resolveValue(
   ) {
     return value
   }
-  const resolved = withScopeOwner(scopeOwner, () =>
-    resolveDynamicComponent(value),
-  )
+  const resolved = resolveDynamicComponent(value, scopeOwner)
   // non-empty strings are tags, objects and functions are components, symbols
   // are vdom types the interop mounts; anything else is an empty branch
   const type = typeof resolved
@@ -256,13 +256,12 @@ function resolveValue(
   return resolved
 }
 
-function withScopeOwner(owner: VaporComponentInstance | null, fn: () => any) {
-  const prev = setCurrentRenderingInstance(
-    owner as ComponentInternalInstance | null,
-  )
-  try {
-    return fn()
-  } finally {
-    setCurrentRenderingInstance(prev)
-  }
+/**
+ * Resolve the name of a static `<component is="name">`. Slot content runs in
+ * the component that renders it, so the name is resolved in the slot owner.
+ */
+export function resolveOwnerComponent(name: string): VaporComponent | string {
+  return resolveDynamicComponent(name, getScopeOwner()) as
+    | VaporComponent
+    | string
 }
